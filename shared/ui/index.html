@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; frame-src 'none'; form-action 'none'">
+<title>Underpass</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-m="off">
+<canvas id="scene" aria-label="Toy cars driving past cameras, or down through an underpass"></canvas>
+<div id="hud">
+  <header id="top">
+    <div id="state" role="status"><h1>Underpass</h1><p></p></div>
+    <div id="paused" hidden><span></span><button type="button">Resume them</button></div>
+  </header>
+  <section id="bottom">
+    <div id="setup" hidden><p></p><button type="button" class="b1"></button></div>
+    <div id="main">
+      <dl id="nums"><div><dt>Down</dt><dd id="nd"></dd></div><div><dt>Up</dt><dd id="nu"></dd></div><div><dt>Total</dt><dd id="nt"></dd></div><div><dt>Time</dt><dd id="ntime"></dd></div></dl>
+      <label id="ads"><span><b>Block ads</b><small></small></span><input type="checkbox" role="switch"></label>
+      <div id="act">
+        <button type="button" id="srv"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <button type="button" id="go"></button>
+        <button type="button" id="more" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><i hidden></i></button>
+      </div>
+    </div>
+  </section>
+</div>
+<dialog id="servers" aria-labelledby="h-servers"><h2 id="h-servers" tabindex="-1" autofocus>Servers</h2>
+  <p id="broken" class="bad" hidden></p><p id="none" hidden>Copy a vless:// link to add your server.</p>
+  <ul id="list"></ul>
+  <button type="button" id="test" class="b2">Test speed</button>
+  <button type="button" id="paste" class="b2">Paste link</button>
+  <button type="button" id="scan" class="b2">Scan QR code</button>
+  <form id="addf"><input id="link" type="password" placeholder="Paste a vless:// link" aria-label="Server link" autocomplete="off"><button class="b2">Add</button></form>
+  <button type="button" class="b3" data-x>Close</button></dialog>
+<dialog id="settings" aria-labelledby="h-settings"><h2 id="h-settings" tabindex="-1" autofocus>Settings</h2>
+  <label>Block ads (AdGuard's list)<input type="checkbox" role="switch" data-k="ads"></label>
+  <label>DNS<select data-k="dns"></select></label>
+  <label>Reach your home network directly<input type="checkbox" role="switch" data-k="home"></label>
+  <label><span id="onstart"></span><input type="checkbox" role="switch" data-k="onStart"></label>
+  <button type="button" id="apps" class="b2"></button>
+  <p id="note" class="quiet"></p>
+  <button type="button" id="vpn" class="b2">Android's VPN settings</button>
+  <button type="button" id="upd" class="b2"></button>
+  <p id="version" class="quiet"></p>
+  <button type="button" class="b3" data-x>Close</button></dialog>
+<dialog id="ask" aria-labelledby="h-ask"><h2 id="h-ask" tabindex="-1" autofocus></h2><p></p><div class="choices"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

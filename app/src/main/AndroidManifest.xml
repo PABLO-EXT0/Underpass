@@ -29,6 +29,10 @@
         android:networkSecurityConfig="@xml/network"
         android:theme="@style/App">
 
+        <!-- The window is a page from the APK: nothing about it is sent to Google. -->
+        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

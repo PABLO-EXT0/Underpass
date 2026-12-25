@@ -248,6 +248,18 @@ def main():
     check("IPv6 does not leave", client("import socket;s=socket.socket(10,2);s.sendto(b'x',('2001:db8::1',9));print('sent')") is None)
     check("nothing went around the tunnel", leaked() == start, f"{leaked() - start} packets")
 
+    # The ad blocking switch, flipped while connected.
+    r = app.ask("connect", **{**options, "ads": False})
+    check("ad blocking switched off while connected", r.get("ok") and wait_state(app, "on").get("state") == "on", r.get("error", ""))
+    r = lookup("ads.made.up.example")
+    check("off: the ad name answers", r == (0, 1), str(r))
+    check("off: traffic still goes through the server", get() == "203.0.113.10")
+    r = app.ask("connect", **options)
+    check("switched on again", r.get("ok") and wait_state(app, "on").get("state") == "on", r.get("error", ""))
+    r = lookup("ads.made.up.example")
+    check("on: the ad name is refused again", r and r[0] == 3, str(r))
+    check("nothing went around the tunnel while switching", leaked() == start, f"{leaked() - start} packets")
+
     for what, broken in (("the firewall is flushed", "nft flush ruleset"),
                          ("the rules and routes are flushed", "ip rule del pref 8993; ip route flush table 5511")):
         intact = network()

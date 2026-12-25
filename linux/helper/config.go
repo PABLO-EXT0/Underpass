@@ -32,6 +32,10 @@ func buildConfig(l Link, o Options, adblock, pin string, proxyPort int, tailnet 
 		o.DNS = "1.1.1.1"
 	}
 	ads := o.BlockAds && adblock != ""
+	// With blocking off, AdGuard's DNS mustn't go on blocking: its unfiltered one answers instead.
+	if !o.BlockAds && o.DNS == "94.140.14.14" {
+		o.DNS = "94.140.14.140"
+	}
 	var dnsRules []obj
 	rules := []obj{{"action": "sniff"}, {"protocol": "dns", "action": "hijack-dns"}}
 	servers := []obj{
