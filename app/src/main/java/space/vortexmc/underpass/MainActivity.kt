@@ -155,6 +155,10 @@ class MainActivity : Activity() {
             else -> Color.rgb(215, 218, 224)
         })
         text(detail)
+        if (Status.paused > 0) {
+            text(Pausing.line(Status.paused), color = Color.rgb(240, 180, 90))
+            button("Resume them") { Vpn.resume() }
+        }
         live = if (Status.since > 0) text("", 15f) else null
         traffic()
         button(if (on) "Disconnect" else "Connect") { if (on) disconnect() else connect() }

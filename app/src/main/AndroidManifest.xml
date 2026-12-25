@@ -11,6 +11,9 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Pausing has to know the app behind any connection, not only the ones with an icon. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
     <!-- The apps that can be picked to go around the VPN. -->
     <queries>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
@@ -42,6 +45,14 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
+
+        <!-- Lastgig pauses apps through this. Open to others only so that it can be reached:
+             every call checks who is calling (PauseProvider.kt). -->
+        <provider
+            android:name=".PauseProvider"
+            android:authorities="${applicationId}.pause"
+            android:exported="true" />
+        <receiver android:name=".Resume" android:exported="false" />
 
         <receiver android:name=".InstallReceiver" android:exported="false" />
         <receiver android:name=".Updated" android:exported="false">

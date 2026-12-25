@@ -1,21 +1,26 @@
 package space.vortexmc.underpass
 
 import android.net.ConnectivityManager
+import android.net.InetAddresses
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Process
 import android.system.OsConstants
 import io.nekohasekai.libbox.*
-import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.util.concurrent.ConcurrentHashMap
 import io.nekohasekai.libbox.NetworkInterface as BoxInterface
 
-/** What the engine asks of Android. [open] makes the VPN's interface. */
-class Platform(private val service: VpnService, private val open: (TunOptions) -> Int) : PlatformInterface {
+/**
+ * What the engine asks of Android. [open] makes the VPN's interface. With [owners] the engine can
+ * ask which app a connection belongs to, which pausing needs.
+ */
+class Platform(private val service: VpnService, private val owners: Boolean, private val open: (TunOptions) -> Int) : PlatformInterface {
     private val connectivity = service.getSystemService(ConnectivityManager::class.java)
     private val thread = HandlerThread("networks").apply { start() }
     private val handler = Handler(thread.looper)
@@ -119,7 +124,17 @@ class Platform(private val service: VpnService, private val open: (TunOptions) -
     override fun registerMyInterface(name: String?) {}
     override fun startNeighborMonitor(listener: NeighborUpdateListener?) {}
     override fun closeNeighborMonitor(listener: NeighborUpdateListener?) {}
-    override fun findConnectionOwner(a: Int, b: String?, c: Int, d: String?, e: Int): ConnectionOwner = unsupported()
+    override fun findConnectionOwner(protocol: Int, source: String?, sourcePort: Int, destination: String?, destinationPort: Int): ConnectionOwner {
+        if (!owners) unsupported()
+        fun end(address: String?, port: Int) = InetSocketAddress(InetAddresses.parseNumericAddress(address!!), port)
+        // Android answers this only to the VPN that carries the connection.
+        val uid = connectivity.getConnectionOwnerUid(protocol, end(source, sourcePort), end(destination, destinationPort))
+        check(uid != Process.INVALID_UID) { "no owner" }
+        return ConnectionOwner().apply {
+            userId = uid
+            setAndroidPackageNames(Strings(service.packageManager.getPackagesForUid(uid)?.toList().orEmpty()))
+        }
+    }
     override fun checkPlatformShell() { unsupported() }
     override fun openShellSession(u: PlatformUser?, c: String?, e: StringIterator?, t: String?, r: Int, k: Int): ShellSession = unsupported()
     override fun readSystemSSHHostKey(): String = unsupported()

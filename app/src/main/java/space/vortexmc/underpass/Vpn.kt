@@ -15,6 +15,7 @@ import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.os.ParcelFileDescriptor
@@ -31,6 +32,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -51,6 +53,9 @@ object Status {
     /** When the tunnel came up, by the clock that runs since the phone started. */
     var since = 0L
         private set
+    /** How many apps Lastgig has paused. */
+    var paused = 0
+        private set
     var listener: (() -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -59,10 +64,20 @@ object Status {
         this.state = state
         this.problem = problem
         this.server = server
+        if (state == State.OFF) paused = 0
+        listener?.invoke()
+        Unit
+    }
+
+    fun setPaused(count: Int) = main.post {
+        paused = count
         listener?.invoke()
         Unit
     }
 }
+
+/** What Lastgig is told. [apps] are the ones that are blocked now. */
+data class Answer(val connected: Boolean, val apps: List<String> = emptyList(), val error: String? = null)
 
 /** The VPN. Everything that touches the engine runs on [engine], one thing at a time. */
 class Vpn : VpnService(), CommandServerHandler {
@@ -75,6 +90,14 @@ class Vpn : VpnService(), CommandServerHandler {
     private var platform: Platform? = null
     private var tun: ParcelFileDescriptor? = null
     private var probe: java.util.concurrent.ScheduledFuture<*>? = null
+    /** What the engine was last started with. */
+    private var current: Pair<Profile, Options>? = null
+    /** The engine is running, so it can block. */
+    private var up = false
+    /** The apps Lastgig asked to pause. Never saved. */
+    @Volatile private var paused = emptyList<String>()
+    /** Lives as long as Lastgig's process does, and the pause with it. */
+    private var holder: Pair<IBinder, IBinder.DeathRecipient>? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -102,28 +125,84 @@ class Vpn : VpnService(), CommandServerHandler {
         return START_STICKY
     }
 
-    private fun start(profile: Profile, options: Options, startId: Int) {
+    private fun start(profile: Profile, options: Options, startId: Int): Boolean {
+        current = profile to options
         // The old tunnel stays up until the new one replaces it, so nothing slips out in between.
         closeEngine()
         try {
             val link = Link.parse(profile.link)
             Status.set(Status.State.CONNECTING, server = link.name)
             setUp(this)
-            val p = Platform(this, ::openTun)
+            val p = Platform(this, paused.isNotEmpty(), ::openTun)
             platform = p
             val s = Libbox.newCommandServer(this, p)
             server = s
             // The settings hold the server's secrets and are passed in memory, never written to a file.
             val adblock = if (options.blockAds) adblock() else null
-            s.startOrReloadService(Config.build(link, options, adblock, pin = profile.pin), OverrideOptions())
+            s.startOrReloadService(Config.build(link, options, adblock, pin = profile.pin, paused = paused), OverrideOptions())
             running = profile.id
             watch(link, profile.pin)
+            up = true
+            show(paused.size)
+            return true
         } catch (e: Exception) {
             // The engine's words can hold the server's address, so they aren't shown or logged.
             closeEngine()
             if (tun == null) stop("Couldn't start. Check the server's link, then try again.", startId)
             else Status.set(Status.State.HELD, "Couldn't start with this server. Pick another, or tap Disconnect.")
+            return false
         }
+    }
+
+    /** Restarts the engine with [apps] blocked, which also cuts their open connections. */
+    private fun apply(apps: List<String>): Boolean {
+        val (profile, options) = current ?: return false
+        if (!up) return false
+        if (apps.toSet() == paused.toSet()) return true
+        paused = apps
+        if (start(profile, options, latest)) return true
+        // Nothing may be called paused now. Try to get everything else back.
+        release()
+        if (tun != null) start(profile, options, latest)
+        return false
+    }
+
+    /** Forgets the pause, without touching the engine. */
+    private fun release() {
+        holder?.let { (token, death) -> runCatching { token.unlinkToDeath(death, 0) } }
+        holder = null
+        paused = emptyList()
+    }
+
+    private fun answer(error: String? = null) = Answer(up, if (up) paused else emptyList(), error)
+
+    private fun pauseNow(apps: List<String>, token: IBinder): Answer {
+        if (!up) return answer("Underpass isn't connected.")
+        if (apps.isEmpty()) return resumeNow()
+        if (holder?.first != token) {
+            val death = IBinder.DeathRecipient {
+                runCatching { engine.execute { if (holder?.first == token) resumeNow() } }
+            }
+            runCatching { token.linkToDeath(death, 0) }.onFailure { return answer("The caller is gone.") }
+            holder?.let { (old, before) -> runCatching { old.unlinkToDeath(before, 0) } }
+            holder = token to death
+        }
+        return if (apply(apps)) answer() else answer("Couldn't pause the apps.")
+    }
+
+    private fun resumeNow(): Answer {
+        if (!up) {
+            release()
+            return answer()
+        }
+        holder?.let { (token, death) -> runCatching { token.unlinkToDeath(death, 0) } }
+        holder = null
+        return if (apply(emptyList())) answer() else answer("Couldn't resume the apps.")
+    }
+
+    private fun show(count: Int) {
+        Status.setPaused(count)
+        getSystemService(NotificationManager::class.java).notify(1, notification(count))
     }
 
     /** Checks through the tunnel that the server answers, and if not, why. */
@@ -164,7 +243,8 @@ class Vpn : VpnService(), CommandServerHandler {
         val dns = options.dnsServerAddress
         while (dns.hasNext()) b.addDnsServer(dns.next())
         b.addRoute("0.0.0.0", 0)
-        for (app in Prefs(this).skipped) {
+        // A paused app stays inside the tunnel, where it can be blocked.
+        for (app in Pausing.skipped(Prefs(this).skipped, paused) { uidOf(this, it) }) {
             // One that was removed from the phone is just passed over.
             runCatching { b.addDisallowedApplication(app) }
         }
@@ -183,6 +263,8 @@ class Vpn : VpnService(), CommandServerHandler {
     }
 
     private fun closeEngine() {
+        up = false
+        Status.setPaused(0)
         generation++
         probe?.cancel(false)
         probe = null
@@ -204,6 +286,7 @@ class Vpn : VpnService(), CommandServerHandler {
     /** Does nothing when a newer command is waiting: that one decides. */
     private fun stop(problem: String, startId: Int) {
         if (startId != latest) return
+        release()
         close()
         Status.set(Status.State.OFF, problem, "")
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -219,7 +302,7 @@ class Vpn : VpnService(), CommandServerHandler {
     override fun onDestroy() {
         instance = null
         running = null
-        engine.execute { close() }
+        engine.execute { release(); close() }
         engine.shutdown()
         checker.shutdownNow()
         if (Status.state != Status.State.OFF) Status.set(Status.State.OFF)
@@ -229,15 +312,25 @@ class Vpn : VpnService(), CommandServerHandler {
     private fun notice() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Connection", NotificationManager.IMPORTANCE_LOW))
+        val n = notification(0)
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+        else startForeground(1, n)
+    }
+
+    private fun notification(count: Int): Notification {
         val stop = PendingIntent.getService(this, 1, Intent(this, Vpn::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(this, CHANNEL)
+        val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_status)
             .setContentTitle("Underpass is on")
             .setContentIntent(openApp(this))
             .addAction(Notification.Action.Builder(null, "Disconnect", stop).build())
-            .setOngoing(true).build()
-        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
-        else startForeground(1, n)
+            .setOngoing(true).setOnlyAlertOnce(true)
+        if (count > 0) {
+            val resume = PendingIntent.getBroadcast(this, 2, Intent(this, Resume::class.java), PendingIntent.FLAG_IMMUTABLE)
+            b.setContentText(Pausing.line(count))
+                .addAction(Notification.Action.Builder(null, "Resume apps", resume).build())
+        }
+        return b.build()
     }
 
     override fun serviceStop() { engine.execute { stop("", latest) } }
@@ -258,6 +351,30 @@ class Vpn : VpnService(), CommandServerHandler {
         /** The server that the engine is using. */
         @Volatile var running: String? = null
             private set
+
+        /** The user's way out of a pause. */
+        fun resume() {
+            val vpn = instance ?: return
+            runCatching { vpn.engine.execute { vpn.resumeNow() } }
+        }
+
+        /** What Lastgig's calls do. Each waits for its turn on the engine's thread, so it blocks. */
+        fun status(): Answer = ask { it.answer() } ?: Answer(false)
+        fun pause(apps: List<String>, token: IBinder): Answer =
+            // A pause that was reported as failed mustn't take effect later.
+            ask(late = ::resume) { it.pauseNow(apps, token) } ?: Answer(false, error = "Underpass isn't connected.")
+        fun unpause(): Answer = ask { it.resumeNow() } ?: Answer(false)
+
+        /** Null when there is no VPN to ask. */
+        private fun ask(late: () -> Unit = {}, what: (Vpn) -> Answer): Answer? {
+            val vpn = instance ?: return null
+            val task = runCatching { vpn.engine.submit(Callable { what(vpn) }) }.getOrNull() ?: return null
+            return runCatching { task.get(20, TimeUnit.SECONDS) }.getOrElse {
+                task.cancel(false)
+                late()
+                Answer(false, error = "Underpass didn't answer in time.")
+            }
+        }
 
         /** Looks at a server's certificate around the VPN, so nothing in between can swap it. Blocks. */
         fun look(c: Context, link: Link): Cert.Seen? {
