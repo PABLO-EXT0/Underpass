@@ -27,7 +27,15 @@ class PauseTest {
     }
 
     @Test fun pausedAlsoWithoutDirectHome() {
-        assertTrue(rules(Options(homeDirect = false), listOf("a.b")).last().has("package_name"))
+        val rules = rules(Options(homeDirect = false), listOf("a.b"))
+        assertEquals("reject", rules.last().getString("action"))
+        assertEquals("""["a.b"]""", rules.last().getJSONArray("package_name").toString())
+        // The home network stays reachable for the paused apps only.
+        val home = rules[rules.size - 2]
+        assertEquals("direct", home.getString("outbound"))
+        assertTrue(home.getBoolean("ip_is_private"))
+        assertEquals("""["a.b"]""", home.getJSONArray("package_name").toString())
+        assertFalse(rules.any { it.has("ip_is_private") && !it.has("package_name") })
     }
 
     @Test fun onlyLastgigWithItsCertificate() {

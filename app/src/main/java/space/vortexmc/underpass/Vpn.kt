@@ -365,13 +365,18 @@ class Vpn : VpnService(), CommandServerHandler {
             ask(late = ::resume) { it.pauseNow(apps, token) } ?: Answer(false, error = "Underpass isn't connected.")
         fun unpause(): Answer = ask { it.resumeNow() } ?: Answer(false)
 
-        /** Null when there is no VPN to ask. */
-        private fun ask(late: () -> Unit = {}, what: (Vpn) -> Answer): Answer? {
+        /**
+         * Null when there is no VPN to ask. Only a pause, which passes [late], is dropped when it
+         * takes too long: a resume that is still waiting for its turn must run.
+         */
+        private fun ask(late: (() -> Unit)? = null, what: (Vpn) -> Answer): Answer? {
             val vpn = instance ?: return null
             val task = runCatching { vpn.engine.submit(Callable { what(vpn) }) }.getOrNull() ?: return null
             return runCatching { task.get(20, TimeUnit.SECONDS) }.getOrElse {
-                task.cancel(false)
-                late()
+                if (late != null) {
+                    task.cancel(false)
+                    late()
+                }
                 Answer(false, error = "Underpass didn't answer in time.")
             }
         }
