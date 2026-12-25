@@ -50,6 +50,8 @@ class MainActivity : Activity() {
     /** Registered while a sheet is open, so that Back closes it and not the app. */
     private val back = OnBackInvokedCallback { web?.evaluateJavascript("window.underpass.back()", null) }
     private var backTaken = false
+    /** Runs if the page hasn't started in time, since everything, updates too, is on it. */
+    private val stuck = Runnable { blank() }
     private val tick = object : Runnable {
         override fun run() {
             push()
@@ -90,6 +92,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        root.removeCallbacks(stuck)
         web?.let { root.removeView(it); it.destroy() }
         web = null
         super.onDestroy()
@@ -99,6 +102,8 @@ class MainActivity : Activity() {
     private fun show(flat: Boolean) {
         ready = false
         takeBack(false)
+        root.removeCallbacks(stuck)
+        root.postDelayed(stuck, 20_000)
         val page = WebView(this)
         page.setBackgroundColor(BACKGROUND)
         page.overScrollMode = WebView.OVER_SCROLL_NEVER
@@ -120,13 +125,31 @@ class MainActivity : Activity() {
                 root.removeView(view)
                 view.destroy()
                 web = null
-                if (flat) finish() else show(flat = true)
+                if (flat) blank() else show(flat = true)
                 return true
             }
         }
         root.addView(page, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         web = page
         page.loadUrl("https://$HOST/index.html" + if (flat) "?flat" else "")
+    }
+
+    /** The way out of a screen that stays empty: the next version, or off. */
+    private fun blank() {
+        root.removeCallbacks(stuck)
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this).setTitle("The screen didn't load")
+            .setMessage("Underpass can still update itself or disconnect. Updating Android System WebView in the Play Store may also help.")
+            .setPositiveButton("Update") { _, _ ->
+                val app = applicationContext
+                worker.execute {
+                    val found = runCatching { Updates.newer(app) }.getOrNull()
+                    runOnUiThread { if (found != null) install(found) else say("No newer version yet. Try again later.") }
+                }
+            }
+            .setNegativeButton("Disconnect") { _, _ -> disconnect() }
+            .setNeutralButton("Close", null)
+            .show()
     }
 
     private fun asset(request: WebResourceRequest): WebResourceResponse {
@@ -181,7 +204,7 @@ class MainActivity : Activity() {
     private fun act(name: String, arg: JSONObject) {
         val profile = store.profiles.firstOrNull { it.id == arg.optString("id") }
         when (name) {
-            "ready" -> ready = true
+            "ready" -> { ready = true; root.removeCallbacks(stuck) }
             "sheet" -> takeBack(arg.optBoolean("open"))
             "connect" -> connect()
             "disconnect" -> disconnect()
