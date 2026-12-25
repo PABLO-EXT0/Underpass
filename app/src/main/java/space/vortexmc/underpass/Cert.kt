@@ -1,6 +1,8 @@
 package space.vortexmc.underpass
 
 import android.annotation.SuppressLint
+import android.net.Network
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.KeyStore
@@ -28,7 +30,7 @@ object Cert {
     fun pin(publicKey: ByteArray): String = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(publicKey))
 
     /** Null when the server can't be reached. Sends nothing but the TLS greeting. Blocks. */
-    fun inspect(link: Link, protect: (Socket) -> Unit = {}): Seen? = runCatching {
+    fun inspect(link: Link, network: Network? = null, protect: (Socket) -> Unit = {}): Seen? = runCatching {
         var chain: Array<out X509Certificate> = emptyArray()
         var type = ""
         // Accepts anything, only to read it: nothing is sent over this connection.
@@ -43,7 +45,9 @@ object Cert {
         plain.use {
             plain.bind(InetSocketAddress(0))
             protect(plain)
-            plain.connect(InetSocketAddress(link.host, link.port), 8000)
+            network?.bindSocket(plain)
+            val address = if (network != null) network.getByName(link.host) else InetAddress.getByName(link.host)
+            plain.connect(InetSocketAddress(address, link.port), 8000)
             plain.soTimeout = 8000
             val tls = context.socketFactory.createSocket(plain, link.sni, link.port, true) as SSLSocket
             // An address can't be sent as a name.
