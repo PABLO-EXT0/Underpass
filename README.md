@@ -12,6 +12,8 @@ A VPN app for your own server, for Android and Linux.
 - Tests each server's speed, and shows live traffic while connected.
 - Choose the DNS, let single apps skip the VPN, and connect again after a restart.
 - A server with a self-made certificate is trusted only after you say so, by its key.
+- On Android, the Lastgig quota app can cut chosen apps' internet while the VPN
+  stays on. Only Lastgig can ask, and you can resume them in Underpass.
 - Updates itself from this repository's releases.
 
 ## Linux

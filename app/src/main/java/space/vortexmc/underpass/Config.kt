@@ -17,7 +17,7 @@ object Config {
     )
 
     /** [proxyPort] makes a local proxy instead of a VPN, for testing on a computer. */
-    fun build(link: Link, options: Options, adblock: String?, proxyPort: Int? = null, pin: String = ""): String {
+    fun build(link: Link, options: Options, adblock: String?, proxyPort: Int? = null, pin: String = "", paused: List<String> = emptyList()): String {
         val ads = options.blockAds && adblock != null
         val dnsRules = JSONArray()
         if (ads) dnsRules.put(obj("rule_set" to list("adblock"), "action" to "predefined", "rcode" to "NXDOMAIN"))
@@ -26,6 +26,11 @@ object Config {
             .put(obj("protocol" to "dns", "action" to "hijack-dns"))
         if (ads) rules.put(obj("rule_set" to list("adblock"), "action" to "reject"))
         if (options.homeDirect) rules.put(obj("ip_is_private" to true, "outbound" to "direct"))
+        // Apps that Lastgig paused. They still reach the home network, also when "home direct" is off.
+        if (paused.isNotEmpty()) {
+            if (!options.homeDirect) rules.put(obj("package_name" to JSONArray(paused), "ip_is_private" to true, "outbound" to "direct"))
+            rules.put(obj("package_name" to JSONArray(paused), "action" to "reject"))
+        }
         val route = obj("rules" to rules, "final" to "proxy", "auto_detect_interface" to true, "default_domain_resolver" to "direct-dns")
         if (ads) route.put("rule_set", list(obj("type" to "local", "tag" to "adblock", "format" to "binary", "path" to adblock)))
         val inbound = if (proxyPort != null) {
