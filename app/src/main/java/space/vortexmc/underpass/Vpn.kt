@@ -1,0 +1,258 @@
+package space.vortexmc.underpass
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.VpnService
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import io.nekohasekai.libbox.CommandServer
+import io.nekohasekai.libbox.CommandServerHandler
+import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.OverrideOptions
+import io.nekohasekai.libbox.SetupOptions
+import io.nekohasekai.libbox.SystemProxyStatus
+import io.nekohasekai.libbox.TunOptions
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** What the screen shows. Read and written on the main thread. */
+object Status {
+    /** HELD: the engine couldn't restart, and the tunnel stays up so that nothing goes around it. */
+    enum class State { OFF, CONNECTING, ON, NO_ANSWER, HELD }
+
+    var state = State.OFF
+        private set
+
+    /** Why it is off, or empty. */
+    var problem = ""
+        private set
+    var server = ""
+        private set
+    var listener: (() -> Unit)? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    fun set(state: State, problem: String = "", server: String = this.server) = main.post {
+        this.state = state
+        this.problem = problem
+        this.server = server
+        listener?.invoke()
+        Unit
+    }
+}
+
+/** The VPN. Everything that touches the engine runs on [engine], one thing at a time. */
+class Vpn : VpnService(), CommandServerHandler {
+    private val engine = Executors.newSingleThreadExecutor()
+    // The health check waits on the network, so it never holds up connecting or disconnecting.
+    private val checker = Executors.newSingleThreadScheduledExecutor()
+    @Volatile private var latest = 0
+    @Volatile private var generation = 0
+    private var server: CommandServer? = null
+    private var platform: Platform? = null
+    private var tun: ParcelFileDescriptor? = null
+    private var probe: java.util.concurrent.ScheduledFuture<*>? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latest = startId
+        val prefs = Prefs(this)
+        if (intent?.action == STOP) {
+            prefs.wanted = false
+            engine.execute { stop("", startId) }
+            return START_NOT_STICKY
+        }
+        // Also reached with no action of ours, when Android starts an always-on VPN.
+        notice()
+        val store = Store(this)
+        val profile = store.active
+        val options = Options(prefs.blockAds, prefs.dns)
+        engine.execute {
+            if (profile == null) stop(if (store.broken) "Your saved servers can't be read." else "Add a server first.", startId)
+            else start(profile, options, startId)
+        }
+        return START_STICKY
+    }
+
+    private fun start(profile: Profile, options: Options, startId: Int) {
+        // The old tunnel stays up until the new one replaces it, so nothing slips out in between.
+        closeEngine()
+        try {
+            val link = Link.parse(profile.link)
+            Status.set(Status.State.CONNECTING, server = link.name)
+            setUp(this)
+            val p = Platform(this, ::openTun)
+            platform = p
+            val s = Libbox.newCommandServer(this, p)
+            server = s
+            // The settings hold the server's secrets and are passed in memory, never written to a file.
+            val adblock = if (options.blockAds) adblock() else null
+            s.startOrReloadService(Config.build(link, options, adblock, pin = profile.pin), OverrideOptions())
+            Prefs(this).wanted = true
+            watch(link, profile.pin)
+        } catch (e: Exception) {
+            // The engine's words can hold the server's address, so they aren't shown or logged.
+            closeEngine()
+            if (tun == null) stop("Couldn't start. Check the server's link, then try again.", startId)
+            else Status.set(Status.State.HELD, "Couldn't start with this server. Pick another, or tap Disconnect.")
+        }
+    }
+
+    /** Checks through the tunnel that the server answers, and if not, why. */
+    private fun watch(link: Link, pin: String) {
+        var misses = 0
+        val mine = generation
+        probe = checker.scheduleWithFixedDelay({
+            val ok = runCatching {
+                val c = URL(PROBE).openConnection() as HttpURLConnection
+                c.connectTimeout = 7000; c.readTimeout = 7000; c.useCaches = false
+                c.instanceFollowRedirects = false
+                c.setRequestProperty("Connection", "close")
+                try { c.responseCode == 204 } finally { c.disconnect() }
+            }.getOrDefault(false)
+            misses = if (ok) 0 else misses + 1
+            var why = ""
+            if (misses == 2 && Cert.applies(link)) {
+                // Asked outside the tunnel, which only reads the server's certificate.
+                val seen = Cert.inspect(link) { check(protect(it)) }
+                if (seen != null && pin.isNotEmpty() && seen.pin != pin) {
+                    why = "The server's key has changed. If you didn't change it, don't trust it. Traffic is held."
+                } else if (seen != null && pin.isEmpty() && !seen.trusted) {
+                    why = "The server's certificate needs your OK: tap Disconnect, then Connect."
+                }
+            }
+            if (mine != generation) return@scheduleWithFixedDelay
+            if (ok) Status.set(Status.State.ON)
+            else if (misses == 2) Status.set(Status.State.NO_ANSWER, why)
+        }, 1, 15, TimeUnit.SECONDS)
+    }
+
+    private fun openTun(options: TunOptions): Int {
+        check(prepare(this) == null) { "no VPN permission" }
+        val b = Builder().setSession("Underpass").setMtu(options.mtu).setMetered(false)
+            .setConfigureIntent(openApp(this))
+        val v4 = options.inet4Address
+        while (v4.hasNext()) v4.next().let { b.addAddress(it.address(), it.prefix()) }
+        val dns = options.dnsServerAddress
+        while (dns.hasNext()) b.addDnsServer(dns.next())
+        b.addRoute("0.0.0.0", 0)
+        // No app is left out, and IPv6 has no route here, which makes Android block it.
+        val fd = b.establish() ?: error("Android refused the VPN")
+        val old = tun
+        tun = fd
+        runCatching { old?.close() }
+        return fd.fd
+    }
+
+    private fun adblock(): String {
+        val f = File(filesDir, "adblock.srs")
+        assets.open("adblock.srs").use { i -> f.outputStream().use { i.copyTo(it) } }
+        return f.path
+    }
+
+    private fun closeEngine() {
+        generation++
+        probe?.cancel(false)
+        probe = null
+        server?.let { s ->
+            runCatching { s.closeService() }
+            runCatching { s.close() }
+        }
+        server = null
+        platform?.close()
+        platform = null
+    }
+
+    private fun close() {
+        closeEngine()
+        runCatching { tun?.close() }
+        tun = null
+    }
+
+    /** Does nothing when a newer command is waiting: that one decides. */
+    private fun stop(problem: String, startId: Int) {
+        if (startId != latest) return
+        close()
+        Status.set(Status.State.OFF, problem, "")
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelfResult(startId)
+    }
+
+    // Another VPN took over, or the permission was taken back.
+    override fun onRevoke() {
+        Prefs(this).wanted = false
+        engine.execute { stop("Android turned Underpass off, maybe for another VPN.", latest) }
+    }
+
+    override fun onDestroy() {
+        engine.execute { close() }
+        engine.shutdown()
+        checker.shutdownNow()
+        if (Status.state != Status.State.OFF) Status.set(Status.State.OFF)
+        super.onDestroy()
+    }
+
+    private fun notice() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Connection", NotificationManager.IMPORTANCE_LOW))
+        val stop = PendingIntent.getService(this, 1, Intent(this, Vpn::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_status)
+            .setContentTitle("Underpass is on")
+            .setContentIntent(openApp(this))
+            .addAction(Notification.Action.Builder(null, "Disconnect", stop).build())
+            .setOngoing(true).build()
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+        else startForeground(1, n)
+    }
+
+    override fun serviceStop() { engine.execute { stop("", latest) } }
+    override fun serviceReload() {}
+    override fun getSystemProxyStatus() = SystemProxyStatus()
+    override fun setSystemProxyEnabled(enabled: Boolean) {}
+    override fun writeDebugMessage(message: String?) {}
+    override fun triggerNativeCrash() {}
+    override fun connectSSHAgent(): Int = throw UnsupportedOperationException()
+
+    companion object {
+        private const val STOP = "space.vortexmc.underpass.STOP"
+        private const val CHANNEL = "vpn"
+        private const val PROBE = "http://cp.cloudflare.com/generate_204"
+        private var ready = false
+
+        private fun openApp(c: Context) =
+            PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+
+        private fun setUp(c: Context) {
+            if (ready) return
+            Libbox.setup(SetupOptions().apply {
+                basePath = c.filesDir.path
+                workingPath = File(c.filesDir, "engine").path
+                tempPath = c.cacheDir.path
+                fixAndroidStack = true
+                logMaxLines = 0
+                crashReportSource = "vpn"
+            })
+            ready = true
+        }
+
+        fun connect(c: Context) = c.startForegroundService(Intent(c, Vpn::class.java))
+        fun disconnect(c: Context) = c.startService(Intent(c, Vpn::class.java).setAction(STOP))
+    }
+}
+
+/** Installing an update stops the app, so this connects again. */
+class Updated : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        if (i.action == Intent.ACTION_MY_PACKAGE_REPLACED && Prefs(c).wanted && VpnService.prepare(c) == null) Vpn.connect(c)
+    }
+}

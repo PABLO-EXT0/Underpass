@@ -1,0 +1,78 @@
+package space.vortexmc.underpass
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class Options(val blockAds: Boolean = true, val dns: String = "1.1.1.1")
+
+/**
+ * The engine's settings for one server. The defaults follow the owner's Karing setup:
+ * plain UDP DNS on Cloudflare, IPv6 off, and rule mode (home network addresses stay local).
+ */
+object Config {
+    val DNS_CHOICES = listOf("1.1.1.1", "1.0.0.1")
+
+    /** [proxyPort] makes a local proxy instead of a VPN, for testing on a computer. */
+    fun build(link: Link, options: Options, adblock: String?, proxyPort: Int? = null, pin: String = ""): String {
+        val ads = options.blockAds && adblock != null
+        val dnsRules = JSONArray()
+        if (ads) dnsRules.put(obj("rule_set" to list("adblock"), "action" to "predefined", "rcode" to "NXDOMAIN"))
+        val rules = JSONArray()
+            .put(obj("action" to "sniff"))
+            .put(obj("protocol" to "dns", "action" to "hijack-dns"))
+        if (ads) rules.put(obj("rule_set" to list("adblock"), "action" to "reject"))
+        rules.put(obj("ip_is_private" to true, "outbound" to "direct"))
+        val route = obj("rules" to rules, "final" to "proxy", "auto_detect_interface" to true, "default_domain_resolver" to "direct-dns")
+        if (ads) route.put("rule_set", list(obj("type" to "local", "tag" to "adblock", "format" to "binary", "path" to adblock)))
+        val inbound = if (proxyPort != null) {
+            obj("type" to "mixed", "tag" to "in", "listen" to "127.0.0.1", "listen_port" to proxyPort)
+        } else {
+            // Only an IPv4 address: Android then blocks IPv6, so nothing goes around the tunnel.
+            obj("type" to "tun", "tag" to "in", "address" to list("172.19.0.1/30"), "mtu" to 9000,
+                "auto_route" to true, "strict_route" to true, "stack" to "mixed")
+        }
+        return obj(
+            "log" to obj("level" to "error"),
+            "dns" to obj(
+                "servers" to list(
+                    obj("type" to "udp", "tag" to "remote-dns", "server" to options.dns, "detour" to "proxy"),
+                    obj("type" to "udp", "tag" to "direct-dns", "server" to options.dns),
+                ),
+                "rules" to dnsRules, "final" to "remote-dns", "strategy" to "ipv4_only",
+            ),
+            "inbounds" to list(inbound),
+            "outbounds" to list(outbound(link, pin), obj("type" to "direct", "tag" to "direct")),
+            "route" to route,
+        ).toString()
+    }
+
+    private fun outbound(l: Link, pin: String): JSONObject {
+        val o = obj("type" to "vless", "tag" to "proxy", "server" to l.host, "server_port" to l.port,
+            "uuid" to l.id, "packet_encoding" to "xudp", "domain_resolver" to "direct-dns")
+        if (l.flow.isNotEmpty()) o.put("flow", l.flow)
+        if (l.security != "none") {
+            val tls = obj("enabled" to true, "server_name" to l.sni)
+            if (l.alpn.isNotEmpty()) tls.put("alpn", JSONArray(l.alpn))
+            if (l.insecure) tls.put("insecure", true)
+            if (l.fingerprint.isNotEmpty()) tls.put("utls", obj("enabled" to true, "fingerprint" to l.fingerprint))
+            if (l.security == "reality") tls.put("reality", obj("enabled" to true, "public_key" to l.publicKey, "short_id" to l.shortId))
+            // A server with a self-made certificate: only the key the owner agreed to is accepted.
+            if (l.security == "tls" && pin.isNotEmpty()) tls.put("certificate_public_key_sha256", list(pin))
+            o.put("tls", tls)
+        }
+        when (l.transport) {
+            "ws" -> o.put("transport", obj("type" to "ws", "path" to l.path.ifEmpty { "/" }).also {
+                if (l.hostHeader.isNotEmpty()) it.put("headers", obj("Host" to l.hostHeader))
+            })
+            "grpc" -> o.put("transport", obj("type" to "grpc", "service_name" to l.serviceName))
+            "httpupgrade" -> o.put("transport", obj("type" to "httpupgrade", "path" to l.path.ifEmpty { "/" }, "host" to l.hostHeader))
+            "http" -> o.put("transport", obj("type" to "http", "path" to l.path.ifEmpty { "/" }).also {
+                if (l.hostHeader.isNotEmpty()) it.put("host", JSONArray(l.hostHeader.split(',')))
+            })
+        }
+        return o
+    }
+
+    private fun obj(vararg pairs: Pair<String, Any?>) = JSONObject().apply { pairs.forEach { put(it.first, it.second) } }
+    private fun list(vararg items: Any) = JSONArray().apply { items.forEach { put(it) } }
+}

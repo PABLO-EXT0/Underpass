@@ -1,0 +1,211 @@
+package space.vortexmc.underpass
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.Color
+import android.net.VpnService
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.View
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import com.google.zxing.integration.android.IntentIntegrator
+import java.util.concurrent.Executors
+
+/**
+ * A plain dark placeholder until the owner picks a design. It only shows what [Status], [Store]
+ * and [Prefs] hold, so a new design replaces this file and nothing else.
+ */
+class MainActivity : Activity() {
+    private lateinit var store: Store
+    private lateinit var prefs: Prefs
+    private lateinit var column: LinearLayout
+    private val worker = Executors.newSingleThreadExecutor()
+    private var update: Update? = null
+
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        store = Store(this)
+        prefs = Prefs(this)
+        column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(24)) }
+        val scroll = ScrollView(this).apply { setBackgroundColor(Color.rgb(12, 13, 16)); addView(column) }
+        scroll.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        setContentView(scroll)
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+        val now = System.currentTimeMillis()
+        if (now - prefs.looked !in 0 until 86_400_000L) { prefs.looked = now; look(false) }
+    }
+
+    override fun onStart() { super.onStart(); Status.listener = ::draw; draw() }
+    override fun onStop() { Status.listener = null; super.onStop() }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun text(words: String, size: Float = 15f, color: Int = Color.rgb(215, 218, 224)) =
+        TextView(this).apply { text = words; textSize = size; setTextColor(color); setPadding(0, dp(8), 0, dp(8)) }.also(column::addView)
+
+    private fun button(words: String, tap: () -> Unit) =
+        Button(this).apply { text = words; isAllCaps = false; setOnClickListener { tap() } }.also(column::addView)
+
+    private fun draw() {
+        column.removeAllViews()
+        text("Underpass", 30f, Color.WHITE)
+        val on = Status.state != Status.State.OFF
+        val (headline, detail) = when (Status.state) {
+            Status.State.OFF -> "Not connected" to
+                Status.problem.ifEmpty { "Your traffic is not going through your server." }
+            Status.State.CONNECTING -> "Connecting…" to "Checking that ${Status.server} answers."
+            Status.State.ON -> "Connected" to "Every app goes through ${Status.server}."
+            Status.State.NO_ANSWER -> "The server isn't answering" to
+                Status.problem.ifEmpty { "Traffic is held, not sent around the VPN. Check your internet, or pick another server." }
+            Status.State.HELD -> "Not working, traffic is held" to Status.problem
+        }
+        text(headline, 24f, when (Status.state) {
+            Status.State.ON -> Color.rgb(110, 220, 160)
+            Status.State.NO_ANSWER, Status.State.HELD -> Color.rgb(240, 180, 90)
+            else -> Color.rgb(215, 218, 224)
+        })
+        text(detail)
+        button(if (on) "Disconnect" else "Connect") { if (on) Vpn.disconnect(this) else connect() }
+            .apply { textSize = 20f; minHeight = dp(64) }
+
+        text("Servers", 20f, Color.WHITE)
+        if (store.broken) text("Your saved servers can't be read on this phone.", color = Color.rgb(240, 130, 120))
+        if (store.profiles.isEmpty()) text("Copy a vless:// link and tap Paste link, or scan its QR code.")
+        for (p in store.profiles) {
+            val chosen = p.id == store.activeId
+            button((if (chosen) "●  " else "○  ") + p.name) { store.select(p.id); changed() }
+                .setOnLongClickListener { ask(p); true }
+        }
+        if (store.profiles.isNotEmpty()) text("Hold a server to remove it.", 13f, Color.rgb(140, 145, 155))
+        button("Paste link") {
+            val clip = getSystemService(ClipboardManager::class.java).primaryClip
+            add(clip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty())
+        }
+        button("Scan QR code") {
+            IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setBeepEnabled(false)
+                .setOrientationLocked(false).setPrompt("Point at the server's QR code").initiateScan()
+        }
+
+        text("Settings", 20f, Color.WHITE)
+        Switch(this).apply {
+            text = "Block ads (AdGuard's list)"; setTextColor(Color.rgb(215, 218, 224)); isChecked = prefs.blockAds
+            setPadding(0, dp(12), 0, dp(12))
+            setOnCheckedChangeListener { _, v -> prefs.blockAds = v; changed() }
+        }.also(column::addView)
+        button("DNS: ${prefs.dns}") {
+            prefs.dns = Config.DNS_CHOICES[(Config.DNS_CHOICES.indexOf(prefs.dns) + 1) % Config.DNS_CHOICES.size]
+            changed()
+        }
+        text("For no leaks when the VPN stops: open Android's VPN settings, tap the gear beside Underpass, and turn on Always-on VPN and Block connections without VPN.", 13f)
+        button("Android's VPN settings") { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
+        val found = update
+        if (found != null) button("Update to ${found.version}") { install(found) } else button("Check for updates") { look(true) }
+        text("Version ${packageManager.getPackageInfo(packageName, 0).versionName}", 13f, Color.rgb(140, 145, 155))
+    }
+
+    private fun connect() {
+        if (store.active == null) return say("Add a server first.")
+        val ask = VpnService.prepare(this)
+        if (ask != null) startActivityForResult(ask, ASK_VPN) else start()
+    }
+
+    /** Something the engine reads was changed, so a running connection starts again. */
+    private fun changed() {
+        if (Status.state != Status.State.OFF) start()
+        draw()
+    }
+
+    /** Connects, after asking about a certificate that phones don't trust, the first time. */
+    private fun start() {
+        val profile = store.active ?: return
+        val link = runCatching { Link.parse(profile.link) }.getOrNull()
+        if (link == null || profile.pin.isNotEmpty() || !Cert.applies(link)) return Vpn.connect(this).let {}
+        worker.execute {
+            // No answer means no question: the VPN starts and says that the server isn't answering.
+            val seen = Cert.inspect(link)
+            runOnUiThread {
+                if (isFinishing || store.activeId != profile.id) return@runOnUiThread
+                if (seen == null || seen.trusted) Vpn.connect(this)
+                else AlertDialog.Builder(this).setTitle("Trust this server?")
+                    .setMessage("The certificate of ${link.name} is self-made or unusual. That is normal for a server you set up yourself.\n\n" +
+                        "If it is yours, Underpass remembers its key and stops if the key ever changes.")
+                    .setPositiveButton("Trust") { _, _ -> store.trust(profile.id, seen.pin); Vpn.connect(this) }
+                    .setNegativeButton("Don't connect") { _, _ -> Vpn.disconnect(this) }
+                    .show()
+            }
+        }
+    }
+
+    private fun add(link: String) {
+        try {
+            val p = store.add(link)
+            store.select(p.id)
+            say("Added ${p.name}.")
+            changed()
+        } catch (e: IllegalArgumentException) {
+            say(e.message ?: "That link didn't work.")
+        } catch (e: IllegalStateException) {
+            say(e.message ?: "Couldn't save.")
+        }
+    }
+
+    private fun ask(p: Profile) {
+        AlertDialog.Builder(this).setTitle("Remove ${p.name}?").setMessage("You'd need its link to add it again.")
+            .setPositiveButton("Remove") { _, _ ->
+                val wasActive = p.id == store.activeId
+                store.remove(p.id)
+                if (wasActive && Status.state != Status.State.OFF) Vpn.disconnect(this)
+                draw()
+            }
+            .setNegativeButton("Keep", null).show()
+    }
+
+    private fun say(words: String) = Toast.makeText(this, words, Toast.LENGTH_LONG).show()
+
+    private fun look(tell: Boolean) {
+        val app = applicationContext
+        worker.execute {
+            val r = runCatching { Updates.newer(app) }
+            runOnUiThread {
+                update = r.getOrNull()
+                if (tell && r.isFailure) say("Couldn't check for updates. Try again later.")
+                else if (tell && update == null) say("You have the newest version.")
+                draw()
+            }
+        }
+    }
+
+    private fun install(u: Update) {
+        say("Downloading…")
+        val app = applicationContext
+        worker.execute {
+            val wrong = Updates.install(app, u)
+            if (wrong != null) runOnUiThread { say(wrong) }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        if (request == ASK_VPN) {
+            if (result == RESULT_OK) start() else say("Underpass needs that permission to work as a VPN.")
+            return
+        }
+        IntentIntegrator.parseActivityResult(request, result, data)?.contents?.let(::add)
+    }
+
+    private companion object { const val ASK_VPN = 1 }
+}
