@@ -1,14 +1,19 @@
 {
-  "version": "0.2.0",
-  "versionCode": 3,
-  "notes": "- fix: show the traffic that goes through the tunnel\n- feat: speed test, DNS choice, apps that skip the VPN, live traffic and start after a restart\n- fix: check certificates around the VPN, and close the gaps around the trust question\n- fix: pin self-made certificates after asking, and close the leaks found in review\n- fix: use the repository's own capitalisation\n- chore: release workflow, updater key and docs\n- feat: Android VPN app on sing-box with encrypted VLESS profiles, ad blocking and self-update\n- Initial commit",
-  "pub_date": "2026-12-25T01:42:41Z",
+  "version": "0.3.0",
+  "versionCode": 4,
+  "notes": "- test: make the network namespaces on older iproute2 too\n- fix: reconnect after a helper restart, repair the kill switch and routes, and close review findings\n- feat: Linux app, its AppImage and release, version 0.3.0\n- feat: Linux helper with the engine, kill switch and network restore, tested in namespaces\n- fix: show the traffic that goes through the tunnel\n- feat: speed test, DNS choice, apps that skip the VPN, live traffic and start after a restart\n- fix: check certificates around the VPN, and close the gaps around the trust question\n- fix: pin self-made certificates after asking, and close the leaks found in review\n- fix: use the repository's own capitalisation\n- chore: release workflow, updater key and docs",
+  "pub_date": "2026-12-25T03:01:48Z",
   "certSha256": "c2c31d96e1a6df19a58a2f07fa6a1c318102c1c4f0dd97c963acf905b68d1f76",
   "platforms": {
     "android-aarch64": {
-      "url": "https://github.com/PABLO-EXT0/Underpass/releases/download/v0.2.0/Underpass-0.2.0-android.apk",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRS0Y2MTJmOCsrOXNtQ2RDbUdEa1djaTFSRWhHWm42a3Q4U01hNWxqMUtZdEgySjE0MEVYbC90Y2tqT241MlEvYzYvR0xqWW8ydUpqMWNCNlJFejBCU2xlVng1THp1TkFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTYyOTYxCWZpbGU6VW5kZXJwYXNzLTAuMi4wLWFuZHJvaWQuYXBrCXZlcnNpb246MC4yLjAKT0tuUzJxWVVTa2dMN1c0R09zbVRNNDBrUHlnbzFHNUIwTk51azZ6YVN5V3dsRUdOV2pPNnlicXFTUll2ME1yMjVOWE9wZDVGRGplQlBnb2ZwNjV6QVE9PQo=",
-      "sha256": "14f8bfe68561ba3508d5192cf7808c4a17c5226f374d317de7332cf773003de8"
+      "url": "https://github.com/PABLO-EXT0/Underpass/releases/download/v0.3.0/Underpass-0.3.0-android.apk",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRS0Y2MTJmOCsrOWlxZk5vVndiSm1KWDlTT05leHIwSUhVZXBZMG1rRjNFZnNWUVBtdlo4WHR3aWZuKzNlV2E1b05nZFVGNGtYT3lob2pTYmMzcHlBSzJZUGdCSFM4eEFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTY3NzA3CWZpbGU6VW5kZXJwYXNzLTAuMy4wLWFuZHJvaWQuYXBrCXZlcnNpb246MC4zLjAKVVpTMndYU3Q1OTNnRXFuV2xtaUQ4cHRkZ3N5RTA4Q2pSd29XK2Q3dDRodkg4d2ZSdFIveGRvZDdqNTRKOFd3aHp4NkMrUjdqN2s4cGhCaC93dmpZQVE9PQo=",
+      "sha256": "19ab329929a3101b3fca2012e1382054cb63a35c39e304f7f8bf6de72cb75cf5"
+    },
+    "linux-x86_64": {
+      "url": "https://github.com/PABLO-EXT0/Underpass/releases/download/v0.3.0/Underpass-0.3.0-linux-x86_64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRS0Y2MTJmOCsrOW04L2h6c2JlcGdCdCt2a1A2UjA4U3J1bXdMZU0ySTJUd05ybFJwaGNGOU9OVm82Vm1xVkNIalErcmdpWW1PeDhJSnlSZTVOVEhVOGRCajJNdVdEenc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTY3NzA4CWZpbGU6VW5kZXJwYXNzLTAuMy4wLWxpbnV4LXg4Nl82NC5BcHBJbWFnZQl2ZXJzaW9uOjAuMy4wCjg2bUJoYnJ0TVViV0xOR3RybmFvUUJOSjg2c04xZk50SUhiMlFYSmwwZXh1OHFHY2JLa1JkQWZua0pPbFNPV0VqQk5xbmtsYVd1YjRWTzliZkFhMUF3PT0K",
+      "sha256": "c70e53b6c658782fc1d69acb4d70151790f09666ce04b0d7483b0bb4b8495854"
     }
   }
 }
