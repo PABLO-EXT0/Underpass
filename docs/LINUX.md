@@ -15,7 +15,8 @@ loads once more without it.
 ## What the helper accepts
 
 It takes requests on `/run/underpass/helper.sock` from one user, the one who set
-it up. The app sends a `vless://` link, the pinned key and three choices; the
+it up. The app sends a `vless://` link, the pinned key, the choices, an own DNS
+address and the exceptions; the
 helper builds the engine's settings itself. It accepts no settings file, no path
 and no command. Any program running as that user could send the same requests,
 so it could send your traffic to a server of its own. It could not get root.
@@ -36,7 +37,9 @@ so it could send your traffic to a server of its own. It could not get root.
 ## Limits
 
 - IPv6 is blocked while connected.
-- No "apps that skip the VPN" yet, and nothing connects before the app is opened.
+- Excepted programs are matched by their file name. Their names are still looked
+  up through the server.
+- Nothing connects before the app is opened.
 - If another VPN starts while connected, traffic is held and the app says so.
 - Tested in network namespaces, not on a real desktop with NVIDIA, Hyprland,
   Tailscale or Karing.

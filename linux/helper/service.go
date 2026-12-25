@@ -331,6 +331,33 @@ func (s *daemon) answer(c net.Conn, r Request) Reply {
 			return problem(errors.New("The server didn't answer."))
 		}
 		return Reply{OK: true, Trusted: seen.Trusted, Pin: seen.Pin}
+	case "site":
+		site, err := ParseSite(r.Data)
+		if err != nil {
+			return problem(err)
+		}
+		return Reply{OK: true, Data: site}
+	case "dns":
+		own, err := ParseDNS(r.Own)
+		if err != nil {
+			return problem(err)
+		}
+		var link *Link
+		if r.Link != "" {
+			l, err := ParseLink(r.Link)
+			if err != nil {
+				return problem(err)
+			}
+			link = &l
+		}
+		if err := checkDNS(own, link, r.Pin, true); err != nil {
+			through := ""
+			if link != nil {
+				through = " through your server"
+			}
+			return problem(errors.New("That DNS didn't answer" + through + ", so nothing was changed. Check the address."))
+		}
+		return Reply{OK: true, Name: own.kind()}
 	case "seal", "open":
 		data, err := s.seal(r.Data, r.Op == "open")
 		if err != nil {

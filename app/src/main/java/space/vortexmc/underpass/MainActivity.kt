@@ -3,6 +3,7 @@ package space.vortexmc.underpass
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.NotificationManager
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Color
@@ -42,6 +43,8 @@ class MainActivity : Activity() {
     private val certificates = Executors.newSingleThreadExecutor()
     /** Raised by each new Connect or Disconnect, so an older check doesn't act. */
     private var asked = 0
+    /** What is being waited for, shown on the page. */
+    private var busy = ""
     private var update: Update? = null
     /** What the last speed test said, by profile. */
     private val delays = HashMap<String, String>()
@@ -186,10 +189,20 @@ class MainActivity : Activity() {
             .put("broken", if (store.broken) "Your saved servers can't be read on this phone." else "")
             .put("prefs", JSONObject().put("ads", prefs.blockAds).put("dns", prefs.dns).put("home", prefs.homeDirect).put("onStart", prefs.onBoot))
             .put("skipped", prefs.skipped.size)
+            .put("sites", JSONArray(prefs.sites.sorted()))
+            .put("lockdown", Vpn.lockdown())
+            .put("own", Dns.orNull(store.dns)?.kind ?: "")
+            .put("notices", notices())
             .put("version", packageManager.getPackageInfo(packageName, 0).versionName)
             .put("update", update?.version ?: JSONObject.NULL)
-            .put("busy", "")
+            .put("busy", busy)
         page.evaluateJavascript("window.underpass&&window.underpass.render($view)", null)
+    }
+
+    /** False when Android shows none of Underpass's notifications. */
+    private fun notices(): Boolean {
+        val m = getSystemService(NotificationManager::class.java)
+        return m.areNotificationsEnabled() && m.getNotificationChannel("vpn")?.importance != NotificationManager.IMPORTANCE_NONE
     }
 
     /** What the page may ask for. Android calls this off the main thread. */
@@ -208,7 +221,7 @@ class MainActivity : Activity() {
             "sheet" -> takeBack(arg.optBoolean("open"))
             "connect" -> connect()
             "disconnect" -> disconnect()
-            "select" -> if (profile != null) { store.select(profile.id); changed() }
+            "select" -> if (profile != null && profile.id != store.activeId) { store.select(profile.id); changed() }
             "remove" -> if (profile != null) remove(profile)
             "forget" -> if (profile != null) {
                 store.trust(profile.id, "")
@@ -221,6 +234,21 @@ class MainActivity : Activity() {
             "test" -> test()
             "set" -> set(arg)
             "apps" -> pickApps()
+            "rename" -> if (profile != null && !store.broken) {
+                store.rename(profile.id, arg.optString("name"))
+                // The connection stays; only the words change.
+                Vpn.relabel(profile.id, store.profiles.first { it.id == profile.id }.name)
+            }
+            "dns" -> ownDns(arg.optString("address"))
+            "addSite" -> try {
+                val site = Site.parse(arg.optString("site"))
+                if (site !in prefs.sites) { prefs.sites = prefs.sites + site; changed() }
+            } catch (e: IllegalArgumentException) {
+                say(e.message ?: "That didn't work.")
+            }
+            "programs" -> Unit
+            "removeSite" -> { prefs.sites = prefs.sites - arg.optString("site"); changed() }
+            "notifications" -> startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             "vpnSettings" -> startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
             "resume" -> Vpn.resume()
             "check" -> look(true)
@@ -233,11 +261,44 @@ class MainActivity : Activity() {
         when (arg.optString("key")) {
             "ads" -> prefs.blockAds = arg.optBoolean("value", true)
             "home" -> prefs.homeDirect = arg.optBoolean("value", true)
-            "dns" -> arg.optString("value").takeIf { it in Config.DNS_CHOICES }?.let { prefs.dns = it } ?: return
+            "dns" -> arg.optString("value").takeIf { it in Config.DNS_CHOICES || (it == Config.OWN && store.dns.isNotEmpty()) }?.let { prefs.dns = it } ?: return
             "onStart" -> return run { prefs.onBoot = arg.optBoolean("value", true) }
             else -> return
         }
         changed()
+    }
+
+    /** Uses the typed DNS only after it has answered. */
+    private fun ownDns(text: String) {
+        if (busy.isNotEmpty()) return
+        val own = try {
+            Dns.parse(text)
+        } catch (e: IllegalArgumentException) {
+            return say(e.message ?: "That didn't work.")
+        }
+        val server = store.active
+        val link = server?.let { runCatching { Link.parse(it.link) }.getOrNull() }
+        val app = applicationContext
+        busy = "Checking"
+        certificates.execute {
+            val answered = Vpn.checkDns(app, own, link, server?.pin.orEmpty())
+            runOnUiThread {
+                busy = ""
+                if (isDestroyed) return@runOnUiThread
+                if (!answered) {
+                    say("That DNS didn't answer" + (if (link != null) " through your server" else "") + ", so nothing was changed. Check the address" +
+                        (if (own.type == "tls" && "://" !in text) ", or try it as https://…/dns-query." else "."))
+                } else try {
+                    store.keepDns(text)
+                    prefs.dns = Config.OWN
+                    say("Your DNS answered (${own.kind}) and is in use.")
+                    changed()
+                } catch (e: IllegalStateException) {
+                    say(e.message ?: "Couldn't save.")
+                }
+                push()
+            }
+        }
     }
 
     private fun takeBack(take: Boolean) {
@@ -268,7 +329,7 @@ class MainActivity : Activity() {
             .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
             .filter { it.first != packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
         val chosen = prefs.skipped.toMutableSet()
-        AlertDialog.Builder(this).setTitle("Apps that skip the VPN")
+        AlertDialog.Builder(this).setTitle("Apps that go straight to your router")
             .setMultiChoiceItems(apps.map { it.second }.toTypedArray(), BooleanArray(apps.size) { apps[it].first in chosen }) { _, i, on ->
                 if (on) chosen.add(apps[i].first) else chosen.remove(apps[i].first)
             }

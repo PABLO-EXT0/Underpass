@@ -3,7 +3,7 @@
 // Server names come from links, so they only ever go in as text.
 
 const $ = (q) => document.querySelector(q);
-const DNS = { "1.1.1.1": "Cloudflare", "1.0.0.1": "Cloudflare, second", "8.8.8.8": "Google", "94.140.14.14": "AdGuard" };
+const DNS = { "1.1.1.1": "Cloudflare", "1.0.0.1": "Cloudflare, second", "8.8.8.8": "Google", "94.140.14.14": "AdGuard", own: "My own" };
 const text = (node, words) => { if (node.textContent !== words) node.textContent = words; };
 const size = (b) => (b < 1e3 ? `${Math.round(b)} B` : b < 1e6 ? `${(b / 1e3).toFixed(0)} kB` : b < 1e9 ? `${(b / 1e6).toFixed(1)} MB` : `${(b / 1e9).toFixed(2)} GB`);
 const clock = (s) => `${s >= 3600 ? Math.floor(s / 3600) + ":" : ""}${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
@@ -65,6 +65,9 @@ const HEAD = {
 };
 
 let shownList = "";
+let shownChips = "";
+/** "My own" was chosen in the list, and its address may still be typed. */
+let typingOwn = false;
 
 function render(v) {
   view = v;
@@ -83,6 +86,7 @@ function render(v) {
   text($("#state h1"), headline);
   text($("#state p"), detail);
   $("#paused").hidden = !v.paused;
+  $("#notices").hidden = v.notices !== false;
   text($("#paused span"), v.paused === 1 ? "Lastgig has paused 1 app." : `Lastgig has paused ${v.paused} apps.`);
 
   $("#setup").hidden = !v.setup;
@@ -100,21 +104,39 @@ function render(v) {
   text($("#ntime"), live ? clock(v.seconds) : "–");
 
   $("#ads input").checked = v.prefs.ads;
-  text($("#ads small"), v.prefs.ads ? "Turn off if a site or app breaks." : "Off. Traffic still goes through your server.");
-  text($("#srv span"), active?.name || "Add server");
-  $("#srv").setAttribute("aria-label", `Server: ${active?.name || "none"}. Change`);
+  text($("#ads small"), v.prefs.ads ? "Turn off if a site or app breaks."
+    : v.prefs.dns === "own" ? "Underpass's list is off. Your own DNS may still block ads." : "Off. Traffic still goes through your server.");
+  const count = v.servers.length;
+  text($("#srv small"), count > 1 ? `Server, 1 of ${count}` : "Server");
+  text($("#srv b"), active?.name || "Add your server");
+  text($("#srv em"), count > 1 ? "Switch" : count ? "Add more" : "Add");
+  const excepted = v.sites.length + (v.platform === "android" ? v.skipped : v.programs.length);
+  text($("#exc"), excepted ? `Exceptions ${excepted}` : "Exceptions");
   text($("#go"), v.busy || (mode === "off" ? "Connect" : mode === "connecting" ? "Cancel" : "Disconnect"));
   $("#more i").hidden = !v.update;
 
   // Settings
   for (const box of document.querySelectorAll("#settings [data-k]")) {
     if (box.type === "checkbox") box.checked = v.prefs[box.dataset.k];
-    else if (document.activeElement !== box) box.value = v.prefs[box.dataset.k];
+    else if (document.activeElement !== box) box.value = box.dataset.k === "dns" && typingOwn ? "own" : v.prefs[box.dataset.k];
   }
   const android = v.platform === "android";
   text($("#onstart"), android ? "Connect again after a restart" : "Connect when Underpass opens");
+  if (v.prefs.dns === "own") typingOwn = false;
+  $("#own").hidden = !(typingOwn || v.prefs.dns === "own");
+  text($("#ownstate"), v.own ? `Saved: ${v.own}. It is kept encrypted and not shown again.` : "Type the address. It is used once it answers.");
+
+  // Exceptions
+  $("#lockdown").hidden = !(v.lockdown && v.skipped);
   $("#apps").hidden = !android;
-  text($("#apps"), v.skipped ? `Apps that skip the VPN: ${v.skipped}` : "Apps that skip the VPN: none");
+  text($("#apps"), v.skipped ? `Choose apps, ${v.skipped} chosen` : "Choose apps");
+  $("#progs").hidden = $("#progf").hidden = android;
+  const chips = JSON.stringify([v.sites, v.programs]);
+  if (chips !== shownChips) {
+    shownChips = chips;
+    chipList($("#sites"), v.sites, (site) => host.send("removeSite", { site }));
+    chipList($("#progs"), v.programs || [], (name) => host.send("removeProgram", { name }));
+  }
   $("#vpn").hidden = !android;
   text($("#note"), android
     ? "For no leaks when the VPN stops: open Android's VPN settings, tap the gear beside Underpass, and turn on Always-on VPN and Block connections without VPN."
@@ -130,30 +152,49 @@ function render(v) {
   $("#scan").hidden = !android;
   $("#paste").hidden = !android;
   $("#addf").hidden = android;
+  text($("#another"), v.servers.length ? "Add another server" : "Add your server");
   const list = JSON.stringify([v.servers, v.active]);
   if (list !== shownList) {
     shownList = list;
     $("#list").replaceChildren(...v.servers.map((s) => {
       const li = document.createElement("li"), pick = document.createElement("button"), drop = document.createElement("button");
-      const name = document.createElement("span"), delay = document.createElement("i");
-      pick.type = drop.type = "button";
+      const name = document.createElement("span"), delay = document.createElement("i"), edit = document.createElement("button");
+      pick.type = drop.type = edit.type = "button";
       pick.className = "pick";
       pick.setAttribute("aria-current", s.id === v.active);
       name.textContent = s.name;
-      delay.textContent = s.delay || "";
+      delay.textContent = [s.id === v.active ? "In use" : "", s.delay].filter(Boolean).join(", ");
       pick.append(name, delay);
       pick.onclick = () => { $("#servers").close(); host.send("select", { id: s.id }); };
+      edit.className = "drop";
+      edit.textContent = "✎";
+      edit.setAttribute("aria-label", `Rename ${s.name}`);
+      edit.onclick = () => rename(s);
       drop.className = "drop";
       drop.textContent = "✕";
       drop.setAttribute("aria-label", `Remove ${s.name}`);
       drop.onclick = () => remove(s);
-      li.append(pick, drop);
+      li.append(pick, edit, drop);
       return li;
     }));
   }
-  for (const b of document.querySelectorAll("#main button:not(#more):not(#srv), #main input, #setup button, #servers button:not([data-x]), #settings button:not([data-x]), #settings input, #settings select")) {
+  for (const b of document.querySelectorAll("#main button:not(#more):not(#srv):not(#exc), #main input, #setup button, #servers button:not([data-x]), #settings button:not([data-x]), #settings input, #settings select, #exceptions form button, #apps, .chips button")) {
     b.disabled = !!v.busy;
   }
+}
+
+function chipList(node, items, drop) {
+  node.replaceChildren(...items.map((item) => {
+    const li = document.createElement("li"), name = document.createElement("span"), b = document.createElement("button");
+    name.textContent = item;
+    b.type = "button";
+    b.className = "drop";
+    b.textContent = "✕";
+    b.setAttribute("aria-label", `Remove ${item}`);
+    b.onclick = () => drop(item);
+    li.append(name, b);
+    return li;
+  }));
 }
 
 /* ---------- sheets, questions and words ---------- */
@@ -167,8 +208,10 @@ function open(dialog) {
 }
 
 /** A question with buttons; answers the value of the one tapped, or null. */
-function question(title, words, choices) {
-  const dialog = $("#ask");
+function question(title, words, choices, typed) {
+  const dialog = $("#ask"), input = $("#answer");
+  input.hidden = typed === undefined;
+  input.value = typed || "";
   text(dialog.querySelector("h2"), title);
   text(dialog.querySelector("p"), words);
   return new Promise((done) => {
@@ -184,6 +227,11 @@ function question(title, words, choices) {
     dialog.addEventListener("close", () => done(dialog.returnValue || null), { once: true });
     open(dialog);
   });
+}
+
+async function rename(s) {
+  const choice = await question("Name this server", "Leave it empty to use the name from its link.", [["Save", "save", "b1"], ["Cancel", "no"]], s.name);
+  if (choice === "save") host.send("rename", { id: s.id, name: $("#answer").value });
 }
 
 async function remove(s) {
@@ -215,6 +263,8 @@ $("#go").onclick = () => {
   else open($("#servers"));
 };
 $("#srv").onclick = () => open($("#servers"));
+$("#exc").onclick = () => { open($("#exceptions")); host.send("programs"); };
+$("#notices button").onclick = () => host.send("notifications");
 $("#more").onclick = () => open($("#settings"));
 $("#ads input").onchange = (e) => host.send("set", { key: "ads", value: e.target.checked });
 $("#paused button").onclick = () => host.send("resume");
@@ -225,12 +275,29 @@ for (const dialog of document.querySelectorAll("dialog")) {
 }
 $('#settings [data-k="dns"]').append(...Object.entries(DNS).map(([value, name]) => new Option(name, value)));
 for (const box of document.querySelectorAll("#settings [data-k]")) {
-  box.onchange = () => host.send("set", { key: box.dataset.k, value: box.type === "checkbox" ? box.checked : box.value });
+  box.onchange = () => {
+    if (box.dataset.k === "dns") {
+      // Without a saved address there is nothing to switch to yet.
+      typingOwn = box.value === "own";
+      if (typingOwn) $("#own").hidden = false;
+      if (typingOwn && !view.own) return;
+      typingOwn = false;
+    }
+    host.send("set", { key: box.dataset.k, value: box.type === "checkbox" ? box.checked : box.value });
+  };
 }
 for (const [id, command] of [["test", "test"], ["paste", "paste"], ["scan", "scan"], ["apps", "apps"], ["vpn", "vpnSettings"]]) {
   $(`#${id}`).onclick = () => host.send(command);
 }
 $("#upd").onclick = () => host.send(view.update ? "update" : "check");
+for (const [form, input, command, key] of [["#ownf", "#owna", "dns", "address"], ["#sitef", "#site", "addSite", "site"], ["#progf", "#prog", "addProgram", "name"]]) {
+  $(form).onsubmit = (e) => {
+    e.preventDefault();
+    const value = $(input).value.trim();
+    $(input).value = "";
+    if (value) host.send(command, { [key]: value });
+  };
+}
 $("#addf").onsubmit = (e) => {
   e.preventDefault();
   const link = $("#link").value;
@@ -243,6 +310,8 @@ $("#addf").onsubmit = (e) => {
 const ui = {
   render,
   toast,
+  /** The programs running now, to pick an exception from. */
+  programs: (names) => $("#running").replaceChildren(...names.map((n) => new Option(n))),
   question,
   /** Android's Back: closes the sheet on top. */
   back: () => [...document.querySelectorAll("dialog[open]")].pop()?.close(),

@@ -47,7 +47,7 @@ def link_ns(a, a_if, a_ip, b, b_if, b_ip):
 
 
 WEB = r'''
-import socket, threading, struct, http.server, socketserver
+import socket, ssl, sys, threading, struct, http.server, socketserver
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/generate_204":
@@ -56,22 +56,39 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 class T(socketserver.ThreadingMixIn, http.server.HTTPServer): daemon_threads = True
+def reply(q):
+    i = 12
+    while q[i]: i += q[i] + 1
+    question = q[12:i + 5]
+    a = struct.unpack(">H", q[i + 1:i + 3])[0] == 1
+    head = q[:2] + struct.pack(">HHHHH", 0x8180, 1, 1 if a else 0, 0, 0)
+    answer = b"\xc0\x0c" + struct.pack(">HHIH", 1, 1, 5, 4) + socket.inet_aton("192.0.2.80") if a else b""
+    return head + question + answer
 def dns(address):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind((address, 53))
     while True:
         q, who = s.recvfrom(2048)
-        i = 12
-        while q[i]: i += q[i] + 1
-        question = q[12:i + 5]
-        a = struct.unpack(">H", q[i + 1:i + 3])[0] == 1
-        head = q[:2] + struct.pack(">HHHHH", 0x8180, 1, 1 if a else 0, 0, 0)
-        answer = b"\xc0\x0c" + struct.pack(">HHIH", 1, 1, 5, 4) + socket.inet_aton("192.0.2.80") if a else b""
-        s.sendto(head + question + answer, who)
+        s.sendto(reply(q), who)
+def dot():
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(sys.argv[1], sys.argv[2])
+    class D(socketserver.StreamRequestHandler):
+        def handle(self):
+            try:
+                with c.wrap_socket(self.connection, server_side=True) as t:
+                    f = t.makefile("rb")
+                    while True:
+                        size = f.read(2)
+                        if len(size) < 2: return
+                        a = reply(f.read(struct.unpack(">H", size)[0]))
+                        t.sendall(struct.pack(">H", len(a)) + a)
+            except OSError: pass
+    class S(socketserver.ThreadingTCPServer): daemon_threads = True; allow_reuse_address = True
+    S(("192.0.2.80", 853), D).serve_forever()
 def echo():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("192.0.2.80", 6881))
     while True:
         d, who = s.recvfrom(2048); s.sendto(who[0].encode(), who)
-for f, a in ((dns, "1.1.1.1"), (echo, None)):
+for f, a in ((dns, "1.1.1.1"), (dot, None), (echo, None)):
     threading.Thread(target=f, args=(a,) if a else (), daemon=True).start()
 T(("192.0.2.80", 80), H).serve_forever()
 '''
@@ -114,7 +131,10 @@ E""", "up-router")
                       "tls": {"enabled": True, "certificate_path": f"{WORK}/cert.pem", "key_path": f"{WORK}/key.pem"}}],
         "outbounds": [{"type": "direct"}]}))
     (WORK / "web.py").write_text(WEB)
-    spawn("up-web", [sys.executable, "-I", str(WORK / "web.py")], "web")
+    # A made-up DNS over TLS server; the helper is told to trust its certificate.
+    sh(f"openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=dns.made.up.example "
+       f"-addext subjectAltName=DNS:dns.made.up.example -keyout {WORK}/dot.key -out {WORK}/dot.pem 2>/dev/null")
+    spawn("up-web", [sys.executable, "-I", str(WORK / "web.py"), str(WORK / "dot.pem"), str(WORK / "dot.key")], "web")
     spawn("up-home", [sys.executable, "-I", "-m", "http.server", "80", "--directory", str(WORK / "empty")], "home")
     (WORK / "empty").mkdir()
     (WORK / "ads.txt").write_text("||ads.made.up.example^\n")
@@ -136,11 +156,11 @@ def server():
 
 
 # The capabilities that the service file leaves the helper, and no others.
-CAPS = ["setpriv", "--bounding-set=-all,+net_admin,+net_raw,+net_bind_service,+chown", "--no-new-privs"]
+CAPS = ["setpriv", "--bounding-set=-all,+net_admin,+net_raw,+net_bind_service,+chown,+sys_ptrace,+dac_read_search", "--no-new-privs"]
 
 
 def helper():
-    p = spawn("up-client", [*CAPS, HELPER, "run", "--uid", str(UID), "--socket", str(WORK / "run/helper.sock"),
+    p = spawn("up-client", ["env", f"SSL_CERT_FILE={WORK}/dot.pem", *CAPS, HELPER, "run", "--uid", str(UID), "--socket", str(WORK / "run/helper.sock"),
                             "--state", str(WORK / "state")], "helper")
     for _ in range(100):
         time.sleep(0.05)
@@ -259,6 +279,42 @@ def main():
     r = lookup("ads.made.up.example")
     check("on: the ad name is refused again", r and r[0] == 3, str(r))
     check("nothing went around the tunnel while switching", leaked() == start, f"{leaked() - start} packets")
+
+    # The owner's own DNS: checked before use, through the server.
+    own = "dns.made.up.example"
+    r = app.ask("dns", own=own, link=pin_link, pin=seen["pin"])
+    check("an own DNS that answers is accepted", r.get("ok") and r.get("name") == "DNS over TLS", r.get("error", ""))
+    r = app.ask("dns", own="tls://192.0.2.99", link=pin_link, pin=seen["pin"])
+    check("one that doesn't answer is refused, without its address", not r.get("ok") and "192.0.2.99" not in r.get("error", ""), r.get("error", ""))
+    r = app.ask("connect", **{**options, "dns": "own", "own": own})
+    check("connects with the own DNS", r.get("ok") and wait_state(app, "on").get("state") == "on", r.get("error", ""))
+    check("names are answered by it", lookup("good.made.up.example") == (0, 1))
+    check("nothing went around the tunnel with it", leaked() == start, f"{leaked() - start} packets")
+
+    # Exceptions: a program, a site and an address go straight to the router.
+    # The program itself: a "curl" on PATH may be a script around it.
+    shutil.copy("/usr/bin/curl", WORK / "up-excepted")
+    def excepted():
+        r = subprocess.run(["ip", "netns", "exec", "up-client", str(WORK / "up-excepted"), "-s", "--noproxy", "*", "-m", "4",
+                            "http://192.0.2.80/"], capture_output=True, text=True)
+        return r.stdout
+    for what, more in (("a program", {"programs": ["up-excepted"]}), ("a site", {"sites": ["made.up.example"]}),
+                       ("an address", {"sites": ["192.0.2.80"]})):
+        r = app.ask("connect", **{**options, **more})
+        check(f"{what} excepted: connects", r.get("ok") and wait_state(app, "on").get("state") == "on", r.get("error", ""))
+        if what == "a program":
+            seen_as, others = excepted(), get()
+            check("an excepted program goes straight out", seen_as == "198.51.100.2", seen_as)
+            check("other programs still use the server", others == "203.0.113.10", str(others))
+        elif what == "a site":
+            seen_as, others = get("http://site.made.up.example/"), get()
+            check("an excepted site goes straight out", seen_as == "198.51.100.2", str(seen_as))
+            check("other sites still use the server", others == "203.0.113.10", str(others))
+        else:
+            check("an excepted address goes straight out", get() == "198.51.100.2")
+    r = app.ask("connect", **options)
+    check("exceptions removed: through the server again", r.get("ok") and wait_state(app, "on").get("state") == "on" and get() == "203.0.113.10")
+    start = leaked()
 
     for what, broken in (("the firewall is flushed", "nft flush ruleset"),
                          ("the rules and routes are flushed", "ip rule del pref 8993; ip route flush table 5511")):

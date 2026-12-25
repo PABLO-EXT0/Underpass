@@ -29,6 +29,11 @@ pub struct Servers {
     pub profiles: Vec<Profile>,
     #[serde(default)]
     pub active: String,
+    /// The owner's own DNS address, as typed, and what kind it is.
+    #[serde(default)]
+    pub dns: String,
+    #[serde(default)]
+    pub dns_kind: String,
 }
 
 impl Servers {
@@ -47,11 +52,14 @@ pub struct Prefs {
     /// Connect when the app opens, if it was connected the last time.
     pub on_start: bool,
     pub wanted: bool,
+    /// Websites and addresses, and programs by name, that go around the VPN.
+    pub sites: Vec<String>,
+    pub programs: Vec<String>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { ads: true, dns: "1.1.1.1".into(), home: true, on_start: true, wanted: false }
+        Self { ads: true, dns: "1.1.1.1".into(), home: true, on_start: true, wanted: false, sites: Vec::new(), programs: Vec::new() }
     }
 }
 

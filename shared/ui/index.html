@@ -13,15 +13,17 @@
 <div id="hud">
   <header id="top">
     <div id="state" role="status"><h1>Underpass</h1><p></p></div>
-    <div id="paused" hidden><span></span><button type="button">Resume them</button></div>
+    <div id="paused" class="banner" hidden><span></span><button type="button">Resume them</button></div>
+    <div id="notices" class="banner" hidden><span>Notifications are off, so Android may stop Underpass.</span><button type="button">Allow</button></div>
   </header>
   <section id="bottom">
     <div id="setup" hidden><p></p><button type="button" class="b1"></button></div>
     <div id="main">
       <dl id="nums"><div><dt>Down</dt><dd id="nd"></dd></div><div><dt>Up</dt><dd id="nu"></dd></div><div><dt>Total</dt><dd id="nt"></dd></div><div><dt>Time</dt><dd id="ntime"></dd></div></dl>
+      <button type="button" id="srv"><span><small></small><b></b></span><em></em></button>
       <label id="ads"><span><b>Block ads</b><small></small></span><input type="checkbox" role="switch"></label>
       <div id="act">
-        <button type="button" id="srv"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <button type="button" id="exc"></button>
         <button type="button" id="go"></button>
         <button type="button" id="more" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><i hidden></i></button>
       </div>
@@ -32,22 +34,38 @@
   <p id="broken" class="bad" hidden></p><p id="none" hidden>Copy a vless:// link to add your server.</p>
   <ul id="list"></ul>
   <button type="button" id="test" class="b2">Test speed</button>
+  <h3 id="another"></h3>
   <button type="button" id="paste" class="b2">Paste link</button>
   <button type="button" id="scan" class="b2">Scan QR code</button>
-  <form id="addf"><input id="link" type="password" placeholder="Paste a vless:// link" aria-label="Server link" autocomplete="off"><button class="b2">Add</button></form>
+  <form id="addf" class="addf"><input id="link" type="password" placeholder="Paste a vless:// link" aria-label="Server link" autocomplete="off"><button class="b2">Add</button></form>
   <button type="button" class="b3" data-x>Close</button></dialog>
 <dialog id="settings" aria-labelledby="h-settings"><h2 id="h-settings" tabindex="-1" autofocus>Settings</h2>
   <label>Block ads (AdGuard's list)<input type="checkbox" role="switch" data-k="ads"></label>
   <label>DNS<select data-k="dns"></select></label>
+  <div id="own" hidden>
+    <p id="ownstate" class="quiet"></p>
+    <form id="ownf" class="addf"><input id="owna" type="password" placeholder="Your DNS address" aria-label="Your DNS address" autocomplete="off"><button class="b2">Check and use</button></form>
+    <p class="quiet">A name such as abc123.d.adguard-dns.com, an https://, tls:// or quic:// address, or an IP. It may block ads by itself, also with Block ads off. On a phone, Android's Private DNS wins over this.</p>
+  </div>
   <label>Reach your home network directly<input type="checkbox" role="switch" data-k="home"></label>
   <label><span id="onstart"></span><input type="checkbox" role="switch" data-k="onStart"></label>
-  <button type="button" id="apps" class="b2"></button>
   <p id="note" class="quiet"></p>
   <button type="button" id="vpn" class="b2">Android's VPN settings</button>
   <button type="button" id="upd" class="b2"></button>
   <p id="version" class="quiet"></p>
   <button type="button" class="b3" data-x>Close</button></dialog>
-<dialog id="ask" aria-labelledby="h-ask"><h2 id="h-ask" tabindex="-1" autofocus></h2><p></p><div class="choices"></div></dialog>
+<dialog id="exceptions" aria-labelledby="h-exc"><h2 id="h-exc" tabindex="-1" autofocus>Exceptions</h2>
+  <p>These go straight through your router, not through your server.</p>
+  <p id="lockdown" class="bad" hidden>"Block connections without VPN" is on in Android, so excepted apps get no internet at all. Turn it off to use this.</p>
+  <h3>Apps</h3>
+  <button type="button" id="apps" class="b2"></button>
+  <ul id="progs" class="chips"></ul>
+  <form id="progf" class="addf"><input id="prog" list="running" placeholder="A program's name" aria-label="Program name" autocomplete="off" autocapitalize="off"><datalist id="running"></datalist><button class="b2">Add</button></form>
+  <h3>Websites and addresses</h3>
+  <ul id="sites" class="chips"></ul>
+  <form id="sitef" class="addf"><input id="site" placeholder="example.com or an IP" aria-label="Website or address" autocomplete="off" autocapitalize="off" inputmode="url"><button class="b2">Add</button></form>
+  <button type="button" class="b3" data-x>Close</button></dialog>
+<dialog id="ask" aria-labelledby="h-ask"><h2 id="h-ask" tabindex="-1" autofocus></h2><p></p><input id="answer" maxlength="60" aria-label="Name" autocomplete="off" hidden><div class="choices"></div></dialog>
 <div id="toast" role="status" hidden></div>
 <script type="module" src="app.js"></script>
 </body>

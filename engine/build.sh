@@ -19,6 +19,8 @@ sed -i '/^func saveConfigSnapshot(configContent string) {$/a\\treturn // Underpa
 grep -A1 '^func saveConfigSnapshot' experimental/libbox/log.go | grep -q 'Underpass'
 go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.13 github.com/sagernet/gomobile/cmd/gobind@v0.1.13
 mkdir -p "$ROOT/app/libs" "$ROOT/app/src/main/assets"
+# Underpass's check of a typed DNS address.
+cp "$ROOT/engine/libbox/underpass_dns.go" experimental/libbox/
 gomobile bind -o "$ROOT/app/libs/libbox.aar" -target "android/${ABI:-arm64}" -androidapi 26 \
   -javapkg=io.nekohasekai -libname=box -trimpath -buildvcs=false \
   -ldflags "-X github.com/sagernet/sing-box/constant.Version=$VERSION -s -w -buildid= -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384" \

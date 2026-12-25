@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -92,6 +93,8 @@ class Vpn : VpnService(), CommandServerHandler {
     private var probe: java.util.concurrent.ScheduledFuture<*>? = null
     /** What the engine was last started with. */
     private var current: Pair<Profile, Options>? = null
+    /** The connected server's name, for the notification. */
+    @Volatile private var label = ""
     /** The engine is running, so it can block. */
     private var up = false
     /** The apps Lastgig asked to pause. Never saved. */
@@ -117,7 +120,7 @@ class Vpn : VpnService(), CommandServerHandler {
         notice()
         val store = Store(this)
         val profile = store.active
-        val options = Options(prefs.blockAds, prefs.dns, prefs.homeDirect)
+        val options = Options(prefs.blockAds, prefs.dns, prefs.homeDirect, Dns.orNull(store.dns), prefs.sites.sorted())
         engine.execute {
             if (profile == null) stop(if (store.broken) "Your saved servers can't be read." else "Add a server first.", startId)
             else start(profile, options, startId)
@@ -131,9 +134,10 @@ class Vpn : VpnService(), CommandServerHandler {
         closeEngine()
         try {
             val link = Link.parse(profile.link)
-            Status.set(Status.State.CONNECTING, server = link.name)
+            Status.set(Status.State.CONNECTING, server = profile.name)
+            label = profile.name
             setUp(this)
-            val p = Platform(this, paused.isNotEmpty(), ::openTun)
+            val p = Platform(this, { protect(it) }, paused.isNotEmpty(), ::openTun)
             platform = p
             val s = Libbox.newCommandServer(this, p)
             server = s
@@ -202,6 +206,7 @@ class Vpn : VpnService(), CommandServerHandler {
 
     private fun show(count: Int) {
         Status.setPaused(count)
+        shown = count
         getSystemService(NotificationManager::class.java).notify(1, notification(count))
     }
 
@@ -321,10 +326,16 @@ class Vpn : VpnService(), CommandServerHandler {
         val stop = PendingIntent.getService(this, 1, Intent(this, Vpn::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_status)
-            .setContentTitle("Underpass is on")
+            .setLargeIcon(Icon.createWithResource(this, R.drawable.icon))
+            .setColor(0xFF6EDCA0.toInt())
+            .setContentTitle(if (label.isEmpty()) "Underpass is on" else "Connected to $label")
+            .setContentText("Your traffic goes through this server.")
             .setContentIntent(openApp(this))
             .addAction(Notification.Action.Builder(null, "Disconnect", stop).build())
-            .setOngoing(true).setOnlyAlertOnce(true)
+            .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+            // Android lets an ongoing notification be swiped away, so it is put back.
+            .setDeleteIntent(PendingIntent.getBroadcast(this, 3, Intent(this, Renotify::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         if (count > 0) {
             val resume = PendingIntent.getBroadcast(this, 2, Intent(this, Resume::class.java), PendingIntent.FLAG_IMMUTABLE)
             b.setContentText(Pausing.line(count))
@@ -332,6 +343,8 @@ class Vpn : VpnService(), CommandServerHandler {
         }
         return b.build()
     }
+
+    private var shown = 0
 
     override fun serviceStop() { engine.execute { stop("", latest) } }
     override fun serviceReload() {}
@@ -351,6 +364,35 @@ class Vpn : VpnService(), CommandServerHandler {
         /** The server that the engine is using. */
         @Volatile var running: String? = null
             private set
+
+        /** Puts the notification back while the VPN is on. */
+        fun renotify() {
+            val vpn = instance ?: return
+            runCatching { vpn.engine.execute { if (vpn.tun != null) vpn.show(vpn.shown) } }
+        }
+
+        fun relabel(id: String, name: String) {
+            val vpn = instance ?: return
+            if (running != id) return
+            vpn.label = name
+            Status.set(Status.state, Status.problem, name)
+            renotify()
+        }
+
+        /** True when Android blocks everything outside the VPN, apps that skip it included. */
+        fun lockdown() = runCatching { instance?.isLockdownEnabled == true }.getOrDefault(false)
+
+        /** Asks [own] one question, through [link]'s server, without touching the VPN. Blocks. */
+        fun checkDns(c: Context, own: Dns, link: Link?, pin: String): Boolean {
+            setUp(c)
+            // Protected, so that the question goes to the server and not into the running tunnel.
+            val platform = Platform(c.applicationContext, { fd -> instance?.protect(fd) ?: true }, false) { error("no tunnel here") }
+            return try {
+                runCatching { Libbox.underpassCheckDNS(Config.check(own, link, pin), platform) }.isSuccess
+            } finally {
+                platform.close()
+            }
+        }
 
         /** The user's way out of a pause. */
         fun resume() {
@@ -430,6 +472,7 @@ class Vpn : VpnService(), CommandServerHandler {
         private fun openApp(c: Context) =
             PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
 
+        @Synchronized
         private fun setUp(c: Context) {
             if (ready) return
             Libbox.setup(SetupOptions().apply {
@@ -446,6 +489,10 @@ class Vpn : VpnService(), CommandServerHandler {
         fun connect(c: Context) = c.startForegroundService(Intent(c, Vpn::class.java))
         fun disconnect(c: Context) = c.startService(Intent(c, Vpn::class.java).setAction(STOP))
     }
+}
+
+class Renotify : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) = Vpn.renotify()
 }
 
 /** Installing an update or restarting the phone stops the app, so this connects again. */

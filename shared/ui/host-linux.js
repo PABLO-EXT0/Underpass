@@ -25,6 +25,11 @@ export function start(ui) {
       broken: view.broken || "",
       prefs: { ads: view.prefs.ads, dns: view.prefs.dns, home: view.prefs.home, onStart: view.prefs.on_start },
       skipped: 0,
+      sites: view.prefs.sites || [],
+      programs: view.prefs.programs || [],
+      own: view.own || "",
+      lockdown: false,
+      notices: true,
       version: view.version,
       update: found,
       busy,
@@ -102,6 +107,28 @@ export function start(ui) {
         if (key !== "onStart") await changed();
       });
     },
+    rename: ({ id, name }) => act("Saving", () => invoke("rename_server", { id, name })),
+    dns: ({ address }) => act("Checking", async () => {
+      ui.toast(`Your DNS answered (${await invoke("own_dns", { address })}) and is in use.`);
+      await changed();
+    }),
+    addSite: ({ site }) => act("Applying", async () => {
+      await invoke("add_site", { site });
+      await changed();
+    }),
+    removeSite: ({ site }) => act("Applying", async () => {
+      await invoke("remove_site", { site });
+      await changed();
+    }),
+    addProgram: ({ name }) => act("Applying", async () => {
+      await invoke("add_program", { name });
+      await changed();
+    }),
+    removeProgram: ({ name }) => act("Applying", async () => {
+      await invoke("remove_program", { name });
+      await changed();
+    }),
+    programs: () => invoke("running").then(ui.programs, () => {}),
     test: () => act("Testing", async () => {
       for (const [id, ms] of await invoke("test_speed")) delays[id] = ms === null ? "no answer" : `${ms} ms`;
     }),

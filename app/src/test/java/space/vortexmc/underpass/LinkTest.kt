@@ -64,6 +64,55 @@ class LinkTest {
         out.writeText(JSONObject(Config.build(l, Options(), "ADBLOCK", 2080)).toString(1))
         assertTrue(out.length() > 0)
     }
+
+    @Test fun readsTheOwnDnsForms() {
+        assertEquals(Dns("tls", "abc123.dns.example.com", 853), Dns.parse(" abc123.dns.example.com "))
+        assertEquals(Dns("https", "dns.example.com", 443, "/dns-query/abc"), Dns.parse("https://dns.example.com/dns-query/abc"))
+        assertEquals("/dns-query", Dns.parse("https://dns.example.com").path)
+        assertEquals(Dns("quic", "dns.example.com", 784), Dns.parse("quic://dns.example.com:784"))
+        assertEquals(Dns("udp", "192.168.1.2", 53), Dns.parse("192.168.1.2"))
+        assertTrue(Dns.parse("192.168.1.2").home)
+        assertFalse(Dns.parse("203.0.113.5").home)
+        for (bad in listOf("", "dns", "a b.com", "sdns://abc", "https://user@dns.example.com", "tls://dns.example.com/x", "2001:db8::1", "dns.example.com:0")) {
+            assertThrows(bad, IllegalArgumentException::class.java) { Dns.parse(bad) }
+        }
+        assertFalse(Dns.parse("abc123.dns.example.com").toString().contains("abc"))
+    }
+
+    @Test fun readsExceptedSites() {
+        assertEquals("example.com", Site.parse("https://www.Example.com/page?x=1"))
+        assertEquals("example.com", Site.parse("*.example.com"))
+        assertEquals("192.0.2.7", Site.parse("192.0.2.7:8080"))
+        assertEquals("10.1.0.0/16", Site.parse("10.1.0.0/16"))
+        for (bad in listOf("", "localhost", "a b.com", "1.2.3.4/2", "exa\"mple.com")) {
+            assertThrows(bad, IllegalArgumentException::class.java) { Site.parse(bad) }
+        }
+    }
+
+    @Test fun ownDnsAndExceptionsReachTheEngine() {
+        val l = Link.parse("vless://$id@vpn.example.com:443?security=tls")
+        val o = Options(dns = Config.OWN, own = Dns.parse("abc.dns.example.com"), sites = listOf("example.org", "192.0.2.0/24"))
+        val c = JSONObject(Config.build(l, o, "/x/adblock.srs", paused = listOf("a.b")))
+        val servers = c.getJSONObject("dns").getJSONArray("servers")
+        val remote = servers.getJSONObject(0)
+        assertEquals("tls", remote.getString("type"))
+        assertEquals("proxy", remote.getString("detour"))
+        assertEquals("boot-dns", remote.getString("domain_resolver"))
+        assertEquals("proxy", servers.getJSONObject(2).getString("detour"))
+        assertEquals("1.1.1.1", servers.getJSONObject(1).getString("server"))
+        val rules = c.getJSONObject("route").getJSONArray("rules").let { r -> (0 until r.length()).map { r.getJSONObject(it) } }
+        val paused = rules.indexOfFirst { it.has("package_name") }
+        // A paused app stays paused for excepted sites too.
+        assertTrue(paused in 0 until rules.indexOfFirst { it.has("domain_suffix") })
+        assertTrue(rules.any { it.has("ip_cidr") && it.getString("outbound") == "direct" })
+        // At home, the server can't reach it.
+        val home = JSONObject(Config.build(l, o.copy(own = Dns.parse("192.168.1.2")), null))
+        assertFalse(home.getJSONObject("dns").getJSONArray("servers").getJSONObject(0).has("detour"))
+        // The check goes through the server, and nowhere else.
+        val check = JSONObject(Config.check(o.own!!, l, ""))
+        assertEquals("proxy", check.getJSONObject("dns").getJSONArray("servers").getJSONObject(0).getString("detour"))
+        assertFalse(check.has("inbounds"))
+    }
 }
 
 class CertTest {
