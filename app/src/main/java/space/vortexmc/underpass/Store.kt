@@ -150,5 +150,8 @@ class Prefs(context: Context) {
     var sites: Set<String>
         get() = p.getStringSet("sites", null)?.toSet() ?: emptySet()
         set(v) = p.edit().putStringSet("sites", v).apply()
+    /** When Underpass last asked to be left out of battery saving. */
+    var askedBattery: Long get() = p.getLong("askedBattery", 0); set(v) = p.edit().putLong("askedBattery", v).apply()
+    var askedAlwaysOn: Boolean get() = p.getBoolean("askedAlwaysOn", false); set(v) = p.edit().putBoolean("askedAlwaysOn", v).apply()
     var looked: Long get() = p.getLong("looked", 0); set(v) = p.edit().putLong("looked", v).apply()
 }

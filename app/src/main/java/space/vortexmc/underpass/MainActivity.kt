@@ -53,6 +53,10 @@ class MainActivity : Activity() {
     /** Registered while a sheet is open, so that Back closes it and not the app. */
     private val back = OnBackInvokedCallback { web?.evaluateJavascript("window.underpass.back()", null) }
     private var backTaken = false
+    /** In front, so a question can be asked. */
+    private var front = false
+    /** One question about staying on for each time the app comes to the front. */
+    private var helped = false
     /** Runs if the page hasn't started in time, since everything, updates too, is on it. */
     private val stuck = Runnable { blank() }
     private val tick = object : Runnable {
@@ -83,8 +87,21 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         web?.onResume()
+        // If Android or a battery saver closed the VPN, opening the app brings it back.
+        Keep.restore(this)
         Status.listener = ::push
         root.post(tick)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        front = true
+        helped = false
+    }
+
+    override fun onPause() {
+        front = false
+        super.onPause()
     }
 
     override fun onStop() {
@@ -168,6 +185,7 @@ class MainActivity : Activity() {
     private fun push() {
         val page = web ?: return
         if (!ready) return
+        if (front && !helped && Status.state == Status.State.ON) helpStayOn()
         val up = Status.since > 0
         val traffic = if (up) Vpn.traffic(this) else null
         val servers = JSONArray()
@@ -198,6 +216,25 @@ class MainActivity : Activity() {
             .put("update", update?.version ?: JSONObject.NULL)
             .put("busy", busy)
         page.evaluateJavascript("window.underpass&&window.underpass.render($view)", null)
+    }
+
+    /** Asks for the two settings that only the owner can change, once the VPN works. */
+    private fun helpStayOn() {
+        helped = true
+        val now = System.currentTimeMillis()
+        if (!Keep.unrestricted(this)) {
+            if (now - prefs.askedBattery in 0 until 86_400_000L) return
+            prefs.askedBattery = now
+            runCatching { startActivity(Keep.askUnrestricted(this)) }
+        } else if (!prefs.askedAlwaysOn && !Vpn.alwaysOn()) {
+            prefs.askedAlwaysOn = true
+            AlertDialog.Builder(this).setTitle("Keep Underpass always on?")
+                .setMessage("Android can start it again by itself. On the next screen, tap the gear beside Underpass and turn on " +
+                    "Always-on VPN.\n\nLeave \"Block connections without VPN\" off if you use Boxcar or exceptions.")
+                .setPositiveButton("Open settings") { _, _ -> runCatching { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } }
+                .setNegativeButton("Not now", null)
+                .show()
+        }
     }
 
     /** False when Android shows none of Underpass's notifications. */

@@ -20,6 +20,10 @@ A VPN app for your own server, for Android and Linux.
   device while you're connected. This includes its update checks.
 - On Android, the Lastgig quota app can cut chosen apps' internet while the VPN
   stays on. Only Lastgig can ask, and you can resume them in Underpass.
+- On Android, stays connected when swiped away from recent apps, and connects
+  again after a phone restart or an update. It asks to be left out of battery
+  saving, and offers Android's Always-on VPN. Disconnect stays disconnected,
+  unless Always-on VPN is on: then Android connects it again after a restart.
 - Updates itself from this repository's releases.
 
 ## Linux
