@@ -6,9 +6,11 @@
 |---|---|
 | `linux/helper/` | Runs as root (systemd service): the engine (sing-box, built in), routes, DNS and the kill switch |
 | `linux/app/` | The window (Tauri). No network logic: it passes requests to the helper |
+| `shared/ui/` | The page in the window, the same one the Android app shows |
 | `linux/tests/netns.py` | The helper against a made-up server, in network namespaces |
 
-The window in `linux/app/ui/` is a placeholder until a design is picked.
+If the moving picture takes the page down (seen with NVIDIA drivers), the window
+loads once more without it.
 
 ## What the helper accepts
 

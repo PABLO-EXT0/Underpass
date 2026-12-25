@@ -48,6 +48,14 @@ class LinkTest {
         assertFalse(Config.build(l, Options(blockAds = false), "/x").contains("adblock"))
     }
 
+    @Test fun switchingBlockingOffAlsoStopsAdGuardsDnsBlocking() {
+        val l = Link.parse("vless://$id@vpn.example.com:443?security=tls")
+        val on = Config.build(l, Options(dns = "94.140.14.14"), "/x/adblock.srs")
+        val off = Config.build(l, Options(blockAds = false, dns = "94.140.14.14"), "/x/adblock.srs")
+        assertTrue("\"94.140.14.14\"" in on && "adblock" in on)
+        assertTrue("\"94.140.14.140\"" in off && "adblock" !in off && "\"94.140.14.14\"" !in off)
+    }
+
     /** Writes the settings that tools/proxy-test.py fills in, so it tests what the app builds. */
     @Test fun writesTheProxyTemplate() {
         val l = Link.parse("vless://$id@vpn.example.com:443?security=tls&fp=ios&sni=sni.example.org&alpn=h2")

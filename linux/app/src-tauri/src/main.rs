@@ -320,6 +320,21 @@ fn main() {
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Lines::default())
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                window.with_webview(|webview| {
+                    use webkit2gtk::WebViewExt;
+                    // The moving picture can take the page down (NVIDIA's driver). Load it
+                    // again without the picture, once: the controls must not go missing.
+                    webview.inner().connect_web_process_terminated(|view, _| {
+                        if let Some(url) = view.uri().filter(|url| !url.contains("?flat")) {
+                            view.load_uri(&format!("{}?flat", url));
+                        }
+                    });
+                })?;
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             view, set_up, add_server, select_server, remove_server, trust, connect, disconnect, lost, settings, test_speed,
             traffic, newer, update

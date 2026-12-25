@@ -60,6 +60,21 @@ func TestUnknownDNSIsNotUsed(t *testing.T) {
 	}
 }
 
+func TestSwitchingBlockingOffAlsoStopsAdGuardsDNSBlocking(t *testing.T) {
+	l, err := ParseLink("vless://00000000-1111-2222-3333-444444444444@vpn.example.com:443?security=tls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := buildConfig(l, Options{BlockAds: true, DNS: "94.140.14.14"}, "/x.srs", "", 0, false)
+	off := buildConfig(l, Options{DNS: "94.140.14.14"}, "/x.srs", "", 0, false)
+	if !strings.Contains(on, `"94.140.14.14"`) || !strings.Contains(on, "adblock") {
+		t.Fatal("blocking on: not blocking")
+	}
+	if strings.Contains(off, `"94.140.14.14"`) || !strings.Contains(off, `"94.140.14.140"`) || strings.Contains(off, "adblock") {
+		t.Fatal("blocking off: still blocking")
+	}
+}
+
 func TestKillSwitch(t *testing.T) {
 	away := guardRules(false, false)
 	if strings.Contains(away, "192.168.0.0/16") || strings.Contains(away, "tailscale") {

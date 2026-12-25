@@ -6,8 +6,9 @@ A VPN app for your own server, for Android and Linux.
   HTTPUpgrade or HTTP; with TLS or Reality).
 - Add servers by pasting a `vless://` link or scanning its QR code. Keep as
   many as you like and pick the active one.
-- Blocks ads and trackers by domain with AdGuard's DNS filter. It cannot remove
-  ads that come from the same domain as the video, such as YouTube's.
+- Blocks ads and trackers by domain with AdGuard's DNS filter, with a switch on
+  the main screen for when blocking breaks something. It cannot remove ads that
+  come from the same domain as the video, such as YouTube's.
 - Servers are stored encrypted and are left out of backups.
 - Tests each server's speed, and shows live traffic while connected.
 - Choose the DNS, let single apps skip the VPN, and connect again after a restart.

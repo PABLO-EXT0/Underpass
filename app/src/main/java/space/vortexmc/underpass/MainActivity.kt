@@ -11,27 +11,33 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
-import android.text.format.DateUtils
-import android.text.format.Formatter
-import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.Switch
-import android.widget.TextView
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import com.google.zxing.integration.android.IntentIntegrator
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.util.concurrent.Executors
 
 /**
- * A plain dark placeholder until the owner picks a design. It only shows what [Status], [Store]
- * and [Prefs] hold, so a new design replaces this file and nothing else.
+ * The window: a page from shared/ui, the same one the Linux app shows. It is read from the APK and
+ * nothing else can be loaded into it. It only shows what [Status], [Store] and [Prefs] hold.
  */
 class MainActivity : Activity() {
     private lateinit var store: Store
     private lateinit var prefs: Prefs
-    private lateinit var column: LinearLayout
+    private lateinit var root: FrameLayout
+    private var web: WebView? = null
     private val worker = Executors.newSingleThreadExecutor()
     private val certificates = Executors.newSingleThreadExecutor()
     /** Raised by each new Connect or Disconnect, so an older check doesn't act. */
@@ -39,14 +45,17 @@ class MainActivity : Activity() {
     private var update: Update? = null
     /** What the last speed test said, by profile. */
     private val delays = HashMap<String, String>()
-    private var live: TextView? = null
-    private var last: Pair<Long, Long>? = null
-    private var sampled = 0L
-    private var rate = ""
+    /** The page has started and can be told things. */
+    private var ready = false
+    /** Registered while a sheet is open, so that Back closes it and not the app. */
+    private val back = OnBackInvokedCallback { web?.evaluateJavascript("window.underpass.back()", null) }
+    private var backTaken = false
+    /** Runs if the page hasn't started in time, since everything, updates too, is on it. */
+    private val stuck = Runnable { blank() }
     private val tick = object : Runnable {
         override fun run() {
-            traffic()
-            column.postDelayed(this, 1000)
+            push()
+            root.postDelayed(this, 1000)
         }
     }
 
@@ -54,56 +63,188 @@ class MainActivity : Activity() {
         super.onCreate(saved)
         store = Store(this)
         prefs = Prefs(this)
-        column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(24)) }
-        val scroll = ScrollView(this).apply { setBackgroundColor(Color.rgb(12, 13, 16)); addView(column) }
-        scroll.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars())
+        root = FrameLayout(this).apply { setBackgroundColor(BACKGROUND) }
+        // Nothing is drawn under the status bar, the gesture bar, a camera cutout or the keyboard.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
+            WindowInsets.CONSUMED
         }
-        setContentView(scroll)
+        setContentView(root)
+        show(flat = false)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         val now = System.currentTimeMillis()
         if (now - prefs.looked !in 0 until 86_400_000L) { prefs.looked = now; look(false) }
     }
 
-    override fun onStart() { super.onStart(); Status.listener = ::draw; sampled = 0L; rate = ""; draw(); column.post(tick) }
-    override fun onStop() { Status.listener = null; column.removeCallbacks(tick); super.onStop() }
-
-    /** How long it has been up, and what goes through the tunnel. */
-    private fun traffic() {
-        val view = live ?: return
-        fun size(b: Long) = Formatter.formatShortFileSize(this, b)
-        val time = DateUtils.formatElapsedTime((SystemClock.elapsedRealtime() - Status.since) / 1000)
-        val now = Vpn.traffic(this)
-        val at = SystemClock.elapsedRealtime()
-        if (now != null && at - sampled >= 900) {
-            val seconds = (at - sampled) / 1000.0
-            val before = last
-            rate = if (sampled == 0L || before == null) "" else
-                "↓ ${size(((now.first - before.first) / seconds).toLong().coerceAtLeast(0))}/s   " +
-                    "↑ ${size(((now.second - before.second) / seconds).toLong().coerceAtLeast(0))}/s"
-            last = now
-            sampled = at
-        }
-        view.text = listOfNotNull("Connected for $time", rate.ifEmpty { null },
-            now?.let { "Total ↓ ${size(it.first)}   ↑ ${size(it.second)}" }).joinToString("\n")
+    override fun onStart() {
+        super.onStart()
+        web?.onResume()
+        Status.listener = ::push
+        root.post(tick)
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    override fun onStop() {
+        Status.listener = null
+        root.removeCallbacks(tick)
+        web?.onPause()
+        super.onStop()
+    }
 
-    private fun text(words: String, size: Float = 15f, color: Int = Color.rgb(215, 218, 224)) =
-        TextView(this).apply { text = words; textSize = size; setTextColor(color); setPadding(0, dp(8), 0, dp(8)) }.also(column::addView)
+    override fun onDestroy() {
+        root.removeCallbacks(stuck)
+        web?.let { root.removeView(it); it.destroy() }
+        web = null
+        super.onDestroy()
+    }
 
-    private fun button(words: String, tap: () -> Unit) =
-        Button(this).apply { text = words; isAllCaps = false; setOnClickListener { tap() } }.also(column::addView)
+    /** Loads the page. [flat] leaves the moving picture out, after it took the page down. */
+    private fun show(flat: Boolean) {
+        ready = false
+        takeBack(false)
+        root.removeCallbacks(stuck)
+        root.postDelayed(stuck, 20_000)
+        val page = WebView(this)
+        page.setBackgroundColor(BACKGROUND)
+        page.overScrollMode = WebView.OVER_SCROLL_NEVER
+        page.isVerticalScrollBarEnabled = false
+        page.isLongClickable = false
+        page.settings.apply {
+            javaScriptEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            // Large system text still fits.
+            textZoom = textZoom.coerceAtMost(115)
+        }
+        page.addJavascriptInterface(Bridge(), "Android")
+        page.webViewClient = object : WebViewClient() {
+            // Every request is answered from the APK: the page never reaches the network.
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = asset(request)
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                root.removeView(view)
+                view.destroy()
+                web = null
+                if (flat) blank() else show(flat = true)
+                return true
+            }
+        }
+        root.addView(page, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        web = page
+        page.loadUrl("https://$HOST/index.html" + if (flat) "?flat" else "")
+    }
 
-    private fun toggle(words: String, on: Boolean, set: (Boolean) -> Unit) {
-        Switch(this).apply {
-            text = words; setTextColor(Color.rgb(215, 218, 224)); isChecked = on
-            setPadding(0, dp(12), 0, dp(12))
-            setOnCheckedChangeListener { _, v -> set(v) }
-        }.also(column::addView)
+    /** The way out of a screen that stays empty: the next version, or off. */
+    private fun blank() {
+        root.removeCallbacks(stuck)
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this).setTitle("The screen didn't load")
+            .setMessage("Underpass can still update itself or disconnect. Updating Android System WebView in the Play Store may also help.")
+            .setPositiveButton("Update") { _, _ ->
+                val app = applicationContext
+                worker.execute {
+                    val found = runCatching { Updates.newer(app) }.getOrNull()
+                    runOnUiThread { if (found != null) install(found) else say("No newer version yet. Try again later.") }
+                }
+            }
+            .setNegativeButton("Disconnect") { _, _ -> disconnect() }
+            .setNeutralButton("Close", null)
+            .show()
+    }
+
+    private fun asset(request: WebResourceRequest): WebResourceResponse {
+        val path = request.url.path.orEmpty().removePrefix("/")
+        if (request.url.host == HOST && path.matches(SAFE_PATH) && ".." !in path) {
+            val type = TYPES[path.substringAfterLast('.')]
+            if (type != null) runCatching { assets.open("ui/$path") }.getOrNull()?.let { return WebResourceResponse(type, "utf-8", it) }
+        }
+        return WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+    }
+
+    /** Tells the page what is true now. */
+    private fun push() {
+        val page = web ?: return
+        if (!ready) return
+        val up = Status.since > 0
+        val traffic = if (up) Vpn.traffic(this) else null
+        val servers = JSONArray()
+        for (p in store.profiles) {
+            servers.put(JSONObject().put("id", p.id).put("name", p.name).put("delay", delays[p.id] ?: "").put("pinned", p.pin.isNotEmpty()))
+        }
+        val view = JSONObject()
+            .put("platform", "android")
+            .put("setup", JSONObject.NULL)
+            .put("state", Status.state.name.lowercase())
+            .put("problem", Status.problem)
+            .put("server", if (Status.state == Status.State.OFF) "" else Status.server)
+            .put("seconds", if (up) (SystemClock.elapsedRealtime() - Status.since) / 1000 else JSONObject.NULL)
+            .put("rx", traffic?.first ?: JSONObject.NULL)
+            .put("tx", traffic?.second ?: JSONObject.NULL)
+            .put("paused", Status.paused)
+            .put("servers", servers)
+            .put("active", store.activeId ?: "")
+            .put("broken", if (store.broken) "Your saved servers can't be read on this phone." else "")
+            .put("prefs", JSONObject().put("ads", prefs.blockAds).put("dns", prefs.dns).put("home", prefs.homeDirect).put("onStart", prefs.onBoot))
+            .put("skipped", prefs.skipped.size)
+            .put("version", packageManager.getPackageInfo(packageName, 0).versionName)
+            .put("update", update?.version ?: JSONObject.NULL)
+            .put("busy", "")
+        page.evaluateJavascript("window.underpass&&window.underpass.render($view)", null)
+    }
+
+    /** What the page may ask for. Android calls this off the main thread. */
+    private inner class Bridge {
+        @JavascriptInterface
+        fun send(name: String, arg: String) {
+            val j = runCatching { JSONObject(arg) }.getOrElse { JSONObject() }
+            runOnUiThread { if (!isDestroyed) act(name, j) }
+        }
+    }
+
+    private fun act(name: String, arg: JSONObject) {
+        val profile = store.profiles.firstOrNull { it.id == arg.optString("id") }
+        when (name) {
+            "ready" -> { ready = true; root.removeCallbacks(stuck) }
+            "sheet" -> takeBack(arg.optBoolean("open"))
+            "connect" -> connect()
+            "disconnect" -> disconnect()
+            "select" -> if (profile != null) { store.select(profile.id); changed() }
+            "remove" -> if (profile != null) remove(profile)
+            "forget" -> if (profile != null) {
+                store.trust(profile.id, "")
+                if (profile.id == store.activeId) changed()
+            }
+            "add" -> add(arg.optString("link"))
+            "paste" -> add(getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty())
+            "scan" -> IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setBeepEnabled(false)
+                .setOrientationLocked(false).setPrompt("Point at the server's QR code").initiateScan()
+            "test" -> test()
+            "set" -> set(arg)
+            "apps" -> pickApps()
+            "vpnSettings" -> startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+            "resume" -> Vpn.resume()
+            "check" -> look(true)
+            "update" -> update?.let(::install)
+        }
+        push()
+    }
+
+    private fun set(arg: JSONObject) {
+        when (arg.optString("key")) {
+            "ads" -> prefs.blockAds = arg.optBoolean("value", true)
+            "home" -> prefs.homeDirect = arg.optBoolean("value", true)
+            "dns" -> arg.optString("value").takeIf { it in Config.DNS_CHOICES }?.let { prefs.dns = it } ?: return
+            "onStart" -> return run { prefs.onBoot = arg.optBoolean("value", true) }
+            else -> return
+        }
+        changed()
+    }
+
+    private fun takeBack(take: Boolean) {
+        if (take == backTaken) return
+        backTaken = take
+        if (take) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, back)
+        else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back)
     }
 
     private fun test() {
@@ -115,11 +256,10 @@ class MainActivity : Activity() {
                 val ms = Vpn.ping(app, link)
                 runOnUiThread {
                     delays[p.id] = if (ms == null) "no answer" else "$ms ms"
-                    if (!isDestroyed) draw()
+                    if (!isDestroyed) push()
                 }
             }
         }
-        draw()
     }
 
     private fun pickApps() {
@@ -136,71 +276,6 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null).show()
     }
 
-    private fun draw() {
-        column.removeAllViews()
-        text("Underpass", 30f, Color.WHITE)
-        val on = Status.state != Status.State.OFF
-        val (headline, detail) = when (Status.state) {
-            Status.State.OFF -> "Not connected" to
-                Status.problem.ifEmpty { "Your traffic is not going through your server." }
-            Status.State.CONNECTING -> "Connecting…" to "Checking that ${Status.server} answers."
-            Status.State.ON -> "Connected" to "Every app goes through ${Status.server}."
-            Status.State.NO_ANSWER -> "The server isn't answering" to
-                Status.problem.ifEmpty { "Traffic is held, not sent around the VPN. Check your internet, or pick another server." }
-            Status.State.HELD -> "Not working, traffic is held" to Status.problem
-        }
-        text(headline, 24f, when (Status.state) {
-            Status.State.ON -> Color.rgb(110, 220, 160)
-            Status.State.NO_ANSWER, Status.State.HELD -> Color.rgb(240, 180, 90)
-            else -> Color.rgb(215, 218, 224)
-        })
-        text(detail)
-        if (Status.paused > 0) {
-            text(Pausing.line(Status.paused), color = Color.rgb(240, 180, 90))
-            button("Resume them") { Vpn.resume() }
-        }
-        live = if (Status.since > 0) text("", 15f) else null
-        traffic()
-        button(if (on) "Disconnect" else "Connect") { if (on) disconnect() else connect() }
-            .apply { textSize = 20f; minHeight = dp(64) }
-
-        text("Servers", 20f, Color.WHITE)
-        if (store.broken) text("Your saved servers can't be read on this phone.", color = Color.rgb(240, 130, 120))
-        if (store.profiles.isEmpty()) text("Copy a vless:// link and tap Paste link, or scan its QR code.")
-        for (p in store.profiles) {
-            val chosen = p.id == store.activeId
-            button((if (chosen) "●  " else "○  ") + p.name + (delays[p.id]?.let { "   $it" } ?: "")) { store.select(p.id); changed() }
-                .setOnLongClickListener { ask(p); true }
-        }
-        if (store.profiles.isNotEmpty()) text("Hold a server to remove it.", 13f, Color.rgb(140, 145, 155))
-        if (store.profiles.isNotEmpty()) button("Test speed") { test() }
-        button("Paste link") {
-            val clip = getSystemService(ClipboardManager::class.java).primaryClip
-            add(clip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty())
-        }
-        button("Scan QR code") {
-            IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setBeepEnabled(false)
-                .setOrientationLocked(false).setPrompt("Point at the server's QR code").initiateScan()
-        }
-
-        text("Settings", 20f, Color.WHITE)
-        toggle("Block ads (AdGuard's list)", prefs.blockAds) { prefs.blockAds = it; changed() }
-        button("DNS: ${Config.DNS_CHOICES[prefs.dns]}") {
-            val all = Config.DNS_CHOICES.keys.toList()
-            prefs.dns = all[(all.indexOf(prefs.dns) + 1) % all.size]
-            changed()
-        }
-        toggle("Reach your home network directly", prefs.homeDirect) { prefs.homeDirect = it; changed() }
-        toggle("Connect again after a restart", prefs.onBoot) { prefs.onBoot = it }
-        val skips = prefs.skipped.size
-        button(if (skips == 0) "Apps that skip the VPN: none" else "Apps that skip the VPN: $skips") { pickApps() }
-        text("For no leaks when the VPN stops: open Android's VPN settings, tap the gear beside Underpass, and turn on Always-on VPN and Block connections without VPN.", 13f)
-        button("Android's VPN settings") { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
-        val found = update
-        if (found != null) button("Update to ${found.version}") { install(found) } else button("Check for updates") { look(true) }
-        text("Version ${packageManager.getPackageInfo(packageName, 0).versionName}", 13f, Color.rgb(140, 145, 155))
-    }
-
     private fun connect() {
         if (store.active == null) return say("Add a server first.")
         val ask = VpnService.prepare(this)
@@ -210,7 +285,7 @@ class MainActivity : Activity() {
     /** Something the engine reads was changed, so a running connection starts again. */
     private fun changed() {
         if (Status.state != Status.State.OFF) start()
-        draw()
+        push()
     }
 
     private fun disconnect() {
@@ -248,7 +323,7 @@ class MainActivity : Activity() {
 
     private fun keep() {
         Vpn.running?.let { if (Status.state != Status.State.OFF) store.select(it) }
-        draw()
+        push()
     }
 
     private fun add(link: String) {
@@ -264,22 +339,10 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun ask(p: Profile) {
-        AlertDialog.Builder(this).setTitle("Remove ${p.name}?").setMessage("You'd need its link to add it again.")
-            .setPositiveButton("Remove") { _, _ ->
-                val wasActive = p.id == store.activeId
-                store.remove(p.id)
-                if (wasActive && Status.state != Status.State.OFF) disconnect()
-                draw()
-            }
-            .setNegativeButton("Keep", null)
-            .apply {
-                if (p.pin.isNotEmpty()) setNeutralButton("Forget its key") { _, _ ->
-                    store.trust(p.id, "")
-                    if (p.id == store.activeId) changed()
-                }
-            }
-            .show()
+    private fun remove(p: Profile) {
+        val wasActive = p.id == store.activeId
+        store.remove(p.id)
+        if (wasActive && Status.state != Status.State.OFF) disconnect()
     }
 
     private fun say(words: String) = Toast.makeText(this, words, Toast.LENGTH_LONG).show()
@@ -292,7 +355,7 @@ class MainActivity : Activity() {
                 update = r.getOrNull()
                 if (tell && r.isFailure) say("Couldn't check for updates. Try again later.")
                 else if (tell && update == null) say("You have the newest version.")
-                draw()
+                push()
             }
         }
     }
@@ -315,5 +378,12 @@ class MainActivity : Activity() {
         IntentIntegrator.parseActivityResult(request, result, data)?.contents?.let(::add)
     }
 
-    private companion object { const val ASK_VPN = 1 }
+    private companion object {
+        const val ASK_VPN = 1
+        /** A name that can't exist, for the page that is read from the APK. */
+        const val HOST = "underpass.invalid"
+        val BACKGROUND = Color.rgb(12, 19, 17)
+        val SAFE_PATH = Regex("[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
+        val TYPES = mapOf("html" to "text/html", "js" to "text/javascript", "css" to "text/css", "woff2" to "font/woff2")
+    }
 }

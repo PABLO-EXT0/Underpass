@@ -7,11 +7,13 @@ android {
         applicationId = "space.vortexmc.underpass"
         minSdk = 33
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.5.0"
         // -Pabi=x86_64 builds for an emulator. Releases are for phones.
         ndk { abiFilters += (project.findProperty("abi") as String?) ?: "arm64-v8a" }
     }
+    // The window's page, the same one the Linux app shows.
+    sourceSets { getByName("main") { assets.srcDir("../shared") } }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
         release {

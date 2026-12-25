@@ -1,0 +1,137 @@
+// The Linux window: asks the app what is true every second, and runs one change at a time.
+export function start(ui) {
+  const { invoke } = window.__TAURI__.core;
+  let view = null;
+  let delays = {};
+  let busy = "";
+  let found = null;
+  let traffic = null;
+
+  function draw() {
+    if (!view) return;
+    const status = view.status || {};
+    ui.render({
+      platform: "linux",
+      setup: view.helper === "ok" ? null : view.helper,
+      state: status.state || "off",
+      problem: status.problem || "",
+      server: status.server || "",
+      seconds: status.state && status.state !== "off" && status.seconds !== undefined ? status.seconds : null,
+      rx: traffic ? traffic[0] : null,
+      tx: traffic ? traffic[1] : null,
+      paused: 0,
+      servers: view.servers.map((s) => ({ ...s, delay: delays[s.id] || "" })),
+      active: view.active || "",
+      broken: view.broken || "",
+      prefs: { ads: view.prefs.ads, dns: view.prefs.dns, home: view.prefs.home, onStart: view.prefs.on_start },
+      skipped: 0,
+      version: view.version,
+      update: found,
+      busy,
+    });
+  }
+
+  async function refresh() {
+    try {
+      view = await invoke("view");
+    } catch (e) {
+      ui.toast(String(e));
+      return;
+    }
+    draw();
+  }
+
+  /** Runs one change at a time, says what went wrong, and shows what is true after. */
+  async function act(doing, work) {
+    if (busy) return;
+    busy = doing;
+    draw();
+    try {
+      await work();
+    } catch (e) {
+      ui.toast(String(e));
+    }
+    busy = "";
+    await refresh();
+  }
+
+  async function connect() {
+    const answer = await invoke("connect");
+    if (!answer.ask) return;
+    const { id, name, pin } = answer.ask;
+    const choice = await ui.question(
+      "Trust this server?",
+      `The certificate of ${name} is self-made or unusual. That is normal for a server you set up yourself.\n\n` +
+        `If it is yours, Underpass remembers its key and stops if the key ever changes.\n\nKey: ${pin.slice(0, 16)}`,
+      [["Trust", "yes", "b1"], ["Don't connect", "no"]],
+    );
+    if (choice !== "yes") return;
+    await invoke("trust", { id, pin });
+    await connect();
+  }
+
+  /** Something the engine reads was changed, so a running connection starts again. */
+  async function changed() {
+    await refresh();
+    if (view.status?.state && view.status.state !== "off") await connect();
+  }
+
+  const commands = {
+    connect: () => act("Connecting", connect),
+    disconnect: () => act("Stopping", () => invoke("disconnect")),
+    setUp: () => act("Setting up…", () => invoke("set_up")),
+    select: ({ id }) => act("Switching", async () => {
+      await invoke("select_server", { id });
+      await changed();
+    }),
+    remove: ({ id }) => act("Removing", () => invoke("remove_server", { id })),
+    forget: ({ id }) => act("Forgetting", async () => {
+      await invoke("trust", { id, pin: "" });
+      if (id === view.active) await changed();
+    }),
+    add: ({ link }) => act("Adding", async () => {
+      ui.toast(`Added ${await invoke("add_server", { link })}.`);
+      await changed();
+    }),
+    set: ({ key, value }) => {
+      if (busy) return draw(); // Puts the switch back.
+      const prefs = { ...view.prefs, [key === "onStart" ? "on_start" : key]: value };
+      view.prefs = prefs;
+      act(key === "onStart" ? "Saving" : "Applying", async () => {
+        await invoke("settings", { ads: prefs.ads, dns: prefs.dns, home: prefs.home, onStart: prefs.on_start });
+        if (key !== "onStart") await changed();
+      });
+    },
+    test: () => act("Testing", async () => {
+      for (const [id, ms] of await invoke("test_speed")) delays[id] = ms === null ? "no answer" : `${ms} ms`;
+    }),
+    check: () => act("Checking", async () => {
+      found = await invoke("newer");
+      ui.toast(found ? `Version ${found} is ready.` : "You have the newest version.");
+    }),
+    update: () => act("Updating…", () => invoke("update")),
+  };
+
+  async function tick() {
+    if (!busy) {
+      try {
+        // The helper restarted under us, holding the traffic: ask again.
+        if (view?.helper === "ok" && view.prefs.wanted && (await invoke("lost"))) await act("Connecting", connect);
+        traffic = await invoke("traffic");
+        if (!busy) await refresh();
+      } catch (e) {
+        ui.toast(String(e));
+      }
+    }
+    setTimeout(tick, 1000);
+  }
+
+  (async () => {
+    await refresh();
+    if (view?.helper === "ok" && view.prefs.on_start && view.prefs.wanted) await act("Connecting", connect);
+    tick();
+    invoke("newer").then((v) => { found = v; draw(); }, () => {});
+  })();
+
+  return { send: (name, arg) => commands[name]?.(arg || {}) };
+}

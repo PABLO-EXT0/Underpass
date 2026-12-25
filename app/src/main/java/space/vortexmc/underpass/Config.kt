@@ -19,6 +19,8 @@ object Config {
     /** [proxyPort] makes a local proxy instead of a VPN, for testing on a computer. */
     fun build(link: Link, options: Options, adblock: String?, proxyPort: Int? = null, pin: String = "", paused: List<String> = emptyList()): String {
         val ads = options.blockAds && adblock != null
+        // With blocking off, AdGuard's DNS mustn't go on blocking: its unfiltered one answers instead.
+        val dns = if (!options.blockAds && options.dns == "94.140.14.14") "94.140.14.140" else options.dns
         val dnsRules = JSONArray()
         if (ads) dnsRules.put(obj("rule_set" to list("adblock"), "action" to "predefined", "rcode" to "NXDOMAIN"))
         val rules = JSONArray()
@@ -44,8 +46,8 @@ object Config {
             "log" to obj("level" to "error"),
             "dns" to obj(
                 "servers" to list(
-                    obj("type" to "udp", "tag" to "remote-dns", "server" to options.dns, "detour" to "proxy"),
-                    obj("type" to "udp", "tag" to "direct-dns", "server" to options.dns),
+                    obj("type" to "udp", "tag" to "remote-dns", "server" to dns, "detour" to "proxy"),
+                    obj("type" to "udp", "tag" to "direct-dns", "server" to dns),
                 ),
                 "rules" to dnsRules, "final" to "remote-dns", "strategy" to "ipv4_only",
             ),
