@@ -150,6 +150,9 @@ class Prefs(context: Context) {
     var sites: Set<String>
         get() = p.getStringSet("sites", null)?.toSet() ?: emptySet()
         set(v) = p.edit().putStringSet("sites", v).apply()
+    /** When Underpass last asked to be left out of battery saving. */
+    var askedBattery: Long get() = p.getLong("askedBattery", 0); set(v) = p.edit().putLong("askedBattery", v).apply()
+    var askedAlwaysOn: Boolean get() = p.getBoolean("askedAlwaysOn", false); set(v) = p.edit().putBoolean("askedAlwaysOn", v).apply()
     /** The car picked in the garage, and the days driven protected that open more of them. */
     var car: String get() = p.getString("car", null) ?: "hatch"; set(v) = p.edit().putString("car", v).apply()
     val days: Int get() = p.getInt("days", 0)

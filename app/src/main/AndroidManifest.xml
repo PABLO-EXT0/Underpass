@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Lets Underpass ask to be left out of battery saving, which would close it. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Pausing has to know the app behind any connection, not only the ones with an icon. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -51,6 +53,11 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
+
+        <service
+            android:name=".Watchdog"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Lastgig pauses apps through this. Open to others only so that it can be reached:
              every call checks who is calling (PauseProvider.kt). -->

@@ -6,6 +6,10 @@ export function start(ui) {
   let busy = "";
   let found = null;
   let traffic = null;
+  // The connect at startup, which is tried until it works. At boot the network may not be up yet.
+  let starting = { tries: 0, next: 0, why: "" };
+
+  const waiting = () => Boolean(starting?.tries) && (view.status?.state || "off") === "off";
 
   function draw() {
     if (!view) return;
@@ -13,8 +17,9 @@ export function start(ui) {
     ui.render({
       platform: "linux",
       setup: view.helper === "ok" ? null : view.helper,
-      state: status.state || "off",
-      problem: status.problem || "",
+      // Shown as connecting while it waits, so that Disconnect is there to stop it.
+      state: waiting() ? "connecting" : status.state || "off",
+      problem: waiting() ? starting.why : status.problem || "",
       server: status.server || "",
       seconds: status.state && status.state !== "off" && status.seconds !== undefined ? status.seconds : null,
       rx: traffic ? traffic[0] : null,
@@ -64,8 +69,8 @@ export function start(ui) {
     await refresh();
   }
 
-  async function connect() {
-    const answer = await invoke("connect");
+  async function connect(startup = false) {
+    const answer = await invoke("connect", { startup });
     if (!answer.ask) return;
     const { id, name, pin } = answer.ask;
     const choice = await ui.question(
@@ -85,8 +90,31 @@ export function start(ui) {
     if (view.status?.state && view.status.state !== "off") await connect();
   }
 
+  /** One more go at connecting at startup, when it is time for one. */
+  async function startUp() {
+    if (view?.helper !== "ok") return;
+    if (!view.prefs.on_start || !view.prefs.wanted || (view.status?.state || "off") !== "off") {
+      starting = null;
+      return;
+    }
+    if (Date.now() < starting.next) return;
+    await act("Connecting", async () => {
+      const mine = starting;
+      try {
+        await connect(true);
+        starting = null;
+      } catch (e) {
+        // Said once, and then only shown, while it keeps trying: soon at first, then twice a minute.
+        if (!mine.tries) ui.toast(String(e));
+        mine.why = String(e);
+        mine.tries += 1;
+        mine.next = Date.now() + Math.min(2000 * mine.tries, 30000);
+      }
+    });
+  }
+
   const commands = {
-    connect: () => act("Connecting", connect),
+    connect: () => act("Connecting", () => connect()),
     disconnect: () => act("Stopping", () => invoke("disconnect")),
     setUp: () => act("Setting up…", () => invoke("set_up")),
     select: ({ id }) => act("Switching", async () => {
@@ -151,8 +179,9 @@ export function start(ui) {
   async function tick() {
     if (!busy) {
       try {
+        if (starting) await startUp();
         // The helper restarted under us, holding the traffic: ask again.
-        if (view?.helper === "ok" && view.prefs.wanted && (await invoke("lost"))) await act("Connecting", connect);
+        if (view?.helper === "ok" && view.prefs.wanted && (await invoke("lost"))) await act("Connecting", () => connect());
         traffic = await invoke("traffic");
         if (!busy) await refresh();
       } catch (e) {
@@ -164,10 +193,15 @@ export function start(ui) {
 
   (async () => {
     await refresh();
-    if (view?.helper === "ok" && view.prefs.on_start && view.prefs.wanted) await act("Connecting", connect);
     tick();
     invoke("newer").then((v) => { found = v; draw(); }, () => {});
   })();
 
-  return { send: (name, arg) => commands[name]?.(arg || {}) };
+  return {
+    send: (name, arg) => {
+      // A choice about the connection replaces the one from startup.
+      if ((name === "connect" || name === "disconnect") && !busy) starting = null;
+      commands[name]?.(arg || {});
+    },
+  };
 }

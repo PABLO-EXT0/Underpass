@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import io.nekohasekai.libbox.CommandServer
@@ -113,12 +114,25 @@ class Vpn : VpnService(), CommandServerHandler {
         val prefs = Prefs(this)
         if (intent?.action == STOP) {
             prefs.wanted = false
+            Keep.forget(this)
             engine.execute { stop("", startId) }
+            return START_NOT_STICKY
+        }
+        // No intent: Android closed the app and is bringing the service back. A disconnect stays one.
+        if (intent == null && !prefs.wanted) {
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         // Also reached with no action of ours, when Android starts an always-on VPN.
         prefs.wanted = true
-        notice()
+        try {
+            notice()
+        } catch (e: IllegalStateException) {
+            // Android won't let it start from the background now. Opening Underpass starts it.
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        Keep.watch(this)
         val store = Store(this)
         val profile = store.active
         val options = Options(prefs.blockAds, prefs.dns, prefs.homeDirect, Dns.orNull(store.dns), prefs.sites.sorted())
@@ -215,7 +229,13 @@ class Vpn : VpnService(), CommandServerHandler {
     private fun watch(link: Link, pin: String) {
         var misses = 0
         val mine = generation
+        val power = getSystemService(PowerManager::class.java)
         probe = checker.scheduleWithFixedDelay({
+            // Nobody can see a working connection with the screen off, so the radio is left to sleep.
+            if (misses == 0 && Status.state == Status.State.ON && !power.isInteractive) {
+                Prefs(this).drove(LocalDate.now().toEpochDay())
+                return@scheduleWithFixedDelay
+            }
             val ok = runCatching {
                 val c = URL(PROBE).openConnection() as HttpURLConnection
                 c.connectTimeout = 7000; c.readTimeout = 7000; c.useCaches = false
@@ -307,6 +327,7 @@ class Vpn : VpnService(), CommandServerHandler {
     // Another VPN took over, or the permission was taken back.
     override fun onRevoke() {
         Prefs(this).wanted = false
+        Keep.forget(this)
         engine.execute { stop("Android turned Underpass off, maybe for another VPN.", latest) }
     }
 
@@ -370,6 +391,12 @@ class Vpn : VpnService(), CommandServerHandler {
         /** The server that the engine is using. */
         @Volatile var running: String? = null
             private set
+
+        /** True while Android has the VPN's service running. */
+        val alive get() = instance != null
+
+        /** True when Android's own Always-on VPN is set to Underpass. Only known while it runs. */
+        fun alwaysOn() = runCatching { instance?.isAlwaysOn == true }.getOrDefault(false)
 
         /** Puts the notification back while the VPN is on. */
         fun renotify() {
@@ -505,6 +532,8 @@ class Renotify : BroadcastReceiver() {
 class Updated : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val prefs = Prefs(c)
+        // Not to connect after a restart means off until Connect is tapped.
+        if (i.action == Intent.ACTION_BOOT_COMPLETED && !prefs.onBoot && !Vpn.alive) prefs.wanted = false
         val why = i.action == Intent.ACTION_MY_PACKAGE_REPLACED || (i.action == Intent.ACTION_BOOT_COMPLETED && prefs.onBoot)
         if (why && prefs.wanted && VpnService.prepare(c) == null) Vpn.connect(c)
     }

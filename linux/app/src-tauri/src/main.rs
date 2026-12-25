@@ -193,9 +193,10 @@ async fn trust(app: AppHandle, id: String, pin: String) -> Result<(), String> {
 }
 
 /// Connects with the chosen server. Answers `{"ask": …}` when the owner must first
-/// say whether to trust a self-made certificate.
+/// say whether to trust a self-made certificate. A failure at `startup`, such as
+/// no network yet, keeps the wish to be connected.
 #[tauri::command]
-async fn connect(app: AppHandle) -> Result<Value, String> {
+async fn connect(app: AppHandle, startup: Option<bool>) -> Result<Value, String> {
     work(move || {
         let all = servers(&app)?;
         let p = all.active().ok_or("Add a server first.")?.clone();
@@ -220,7 +221,7 @@ async fn connect(app: AppHandle) -> Result<Value, String> {
         app.state::<Lines>().dropped.store(false, Ordering::SeqCst);
         // A refusal that left the traffic held is still "wanted".
         let held = ask(&app, json!({"op": "status"})).is_ok_and(|s| s["state"] != "off");
-        set_prefs(&app, |p| p.wanted = held)?;
+        set_prefs(&app, |p| p.wanted = held || startup == Some(true))?;
         checked(answer)?;
         Ok(json!({}))
     })

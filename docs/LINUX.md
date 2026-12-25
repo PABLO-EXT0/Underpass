@@ -39,7 +39,8 @@ so it could send your traffic to a server of its own. It could not get root.
 - IPv6 is blocked while connected.
 - Excepted programs are matched by their file name. Their names are still looked
   up through the server.
-- Nothing connects before the app is opened.
+- Nothing connects before the app is opened. If it connects on opening and there
+  is no network yet, it keeps trying until there is.
 - If another VPN starts while connected, traffic is held and the app says so.
 - Tested in network namespaces, not on a real desktop with NVIDIA, Hyprland,
   Tailscale or Karing.

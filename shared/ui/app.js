@@ -129,7 +129,7 @@ function go(connecting) {
 /* ---------- the sign with turning slats ---------- */
 const HEAD = {
   off: (v) => ["Not protected", v.problem || "Your traffic is not going through your server."],
-  connecting: (v) => ["Connecting", `Checking that ${v.server} answers.`],
+  connecting: (v) => ["Connecting", v.problem || `Checking that ${v.server} answers.`],
   on: (v) => ["Protected", `through ${v.server}`],
   no_answer: (v) => ["No answer", v.problem || "Your server isn't answering. Traffic is held. Check your internet, or pick another server."],
   held: (v) => ["Traffic is held", v.problem || "Pick another server, or disconnect."],
