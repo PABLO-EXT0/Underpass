@@ -191,6 +191,7 @@ class MainActivity : Activity() {
             .put("skipped", prefs.skipped.size)
             .put("sites", JSONArray(prefs.sites.sorted()))
             .put("lockdown", Vpn.lockdown())
+            .put("boxcar", Boxcar.APP in Boxcar.around(emptySet(), Boxcar.signed(this)))
             .put("own", Dns.orNull(store.dns)?.kind ?: "")
             .put("notices", notices())
             .put("version", packageManager.getPackageInfo(packageName, 0).versionName)

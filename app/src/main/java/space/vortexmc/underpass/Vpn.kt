@@ -249,7 +249,8 @@ class Vpn : VpnService(), CommandServerHandler {
         while (dns.hasNext()) b.addDnsServer(dns.next())
         b.addRoute("0.0.0.0", 0)
         // A paused app stays inside the tunnel, where it can be blocked.
-        for (app in Pausing.skipped(Prefs(this).skipped, paused) { uidOf(this, it) }) {
+        val around = Boxcar.around(Prefs(this).skipped, Boxcar.signed(this))
+        for (app in Pausing.skipped(around, paused) { uidOf(this, it) }) {
             // One that was removed from the phone is just passed over.
             runCatching { b.addDisallowedApplication(app) }
         }

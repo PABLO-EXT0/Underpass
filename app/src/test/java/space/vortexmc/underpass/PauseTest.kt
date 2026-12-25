@@ -13,6 +13,12 @@ class PauseTest {
         JSONObject(Config.build(link, options, null, paused = paused)).getJSONObject("route").getJSONArray("rules")
             .let { r -> (0 until r.length()).map { r.getJSONObject(it) } }
 
+    @Test fun onlyTheRealBoxcarGoesAround() {
+        val real = Boxcar.around(setOf("a.b")) { app, sha -> app == Boxcar.APP && sha.size == 32 }
+        assertEquals(setOf("a.b", Boxcar.APP), real)
+        assertEquals(setOf("a.b"), Boxcar.around(setOf("a.b")) { _, _ -> false })
+    }
+
     @Test fun pausedAppsAreRejectedAfterTheHomeNetwork() {
         val rules = rules(Options(), listOf("a.b", "c.d"))
         val reject = rules.last()

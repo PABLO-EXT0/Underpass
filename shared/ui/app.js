@@ -137,7 +137,8 @@ function render(v) {
   text($("#ownstate"), v.own ? `Saved: ${v.own}. It is kept encrypted and not shown again.` : "Type the address. It is used once it answers.");
 
   // Exceptions
-  $("#lockdown").hidden = !(v.lockdown && v.skipped);
+  $("#lockdown").hidden = !(v.lockdown && (v.skipped || v.boxcar));
+  $("#boxcar").hidden = !v.boxcar;
   $("#apps").hidden = !android;
   text($("#apps"), v.skipped ? `Choose apps, ${v.skipped} chosen` : "Choose apps");
   $("#progs").hidden = $("#progf").hidden = android;
