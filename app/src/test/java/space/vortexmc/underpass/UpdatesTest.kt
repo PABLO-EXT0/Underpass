@@ -8,7 +8,7 @@ import org.junit.Test
 
 class UpdatesTest {
     private fun feed(url: String) = """{"version":"0.2.0","versionCode":2,"platforms":{"android-aarch64":{"url":"$url","sha256":"${"a".repeat(64)}"}}}"""
-    private val good = "https://github.com/PABLO-EXT0/underpass/releases/download/v0.2.0/Underpass-0.2.0-android.apk"
+    private val good = "https://github.com/PABLO-EXT0/Underpass/releases/download/v0.2.0/Underpass-0.2.0-android.apk"
 
     @Test fun takesOnlyItsOwnReleases() {
         assertEquals(2L, Updates.parse(feed(good)).code)

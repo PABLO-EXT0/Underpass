@@ -81,7 +81,7 @@ jobs:
 
   publish:
     needs: build
-    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'PABLO-EXT0/underpass' }}
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'PABLO-EXT0/Underpass' }}
     runs-on: ubuntu-latest
     environment: release
     concurrency:

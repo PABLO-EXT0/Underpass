@@ -24,8 +24,8 @@ data class Apk(val name: String, val code: Long, val signers: Set<String>)
 
 /** Updating Underpass from its own releases. Every call here blocks, so none is for the main thread. */
 object Updates {
-    const val FEED = "https://raw.githubusercontent.com/PABLO-EXT0/underpass/feed/latest.json"
-    private const val FILES = "https://github.com/PABLO-EXT0/underpass/releases/download/"
+    const val FEED = "https://raw.githubusercontent.com/PABLO-EXT0/Underpass/feed/latest.json"
+    private const val FILES = "https://github.com/PABLO-EXT0/Underpass/releases/download/"
     private const val MOST_FEED = 64 * 1024
     private const val MOST_APK = 200L * 1024 * 1024
 
