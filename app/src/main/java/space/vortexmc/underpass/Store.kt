@@ -14,8 +14,9 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** A saved server. [link] is secret. */
-data class Profile(val id: String, val link: String, val pin: String = "") {
-    val name: String get() = runCatching { Link.parse(link).name }.getOrDefault("Unreadable server")
+data class Profile(val id: String, val link: String, val pin: String = "", val label: String = "") {
+    /** The owner's name for it, or else the one in the link. */
+    val name: String get() = label.ifEmpty { runCatching { Link.parse(link).name }.getOrDefault("Unreadable server") }
     override fun toString() = "Profile($id)"
 }
 
@@ -29,6 +30,10 @@ class Store(context: Context) {
     var profiles: List<Profile> = emptyList()
         private set
     var activeId: String? = null
+        private set
+
+    /** The owner's own DNS address, as typed, or empty. */
+    var dns = ""
         private set
 
     /** True when there is a file that can't be read, so it mustn't be written over. */
@@ -57,6 +62,18 @@ class Store(context: Context) {
         save()
     }
 
+    /** An empty name goes back to the link's own. */
+    fun rename(id: String, label: String) {
+        profiles = profiles.map { if (it.id == id) it.copy(label = label.trim().take(60)) else it }
+        save()
+    }
+
+    fun keepDns(address: String) {
+        check(!broken) { "Your saved servers can't be read, so nothing can be saved." }
+        dns = address.trim()
+        save()
+    }
+
     fun select(id: String) { activeId = id; save() }
 
     fun remove(id: String) {
@@ -73,8 +90,9 @@ class Store(context: Context) {
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV))
             val j = JSONObject(String(cipher.doFinal(bytes, IV, bytes.size - IV), Charsets.UTF_8))
             val list = j.getJSONArray("profiles")
-            profiles = (0 until list.length()).map { list.getJSONObject(it).let { p -> Profile(p.getString("id"), p.getString("link"), p.optString("pin")) } }
+            profiles = (0 until list.length()).map { list.getJSONObject(it).let { p -> Profile(p.getString("id"), p.getString("link"), p.optString("pin"), p.optString("label")) } }
             activeId = j.optString("active").ifEmpty { null }
+            dns = j.optString("dns")
         } catch (e: Exception) {
             broken = true
         }
@@ -82,8 +100,8 @@ class Store(context: Context) {
 
     private fun save() {
         if (broken) return
-        val j = JSONObject().put("active", activeId ?: "")
-            .put("profiles", JSONArray().apply { profiles.forEach { put(JSONObject().put("id", it.id).put("link", it.link).put("pin", it.pin)) } })
+        val j = JSONObject().put("active", activeId ?: "").put("dns", dns)
+            .put("profiles", JSONArray().apply { profiles.forEach { put(JSONObject().put("id", it.id).put("link", it.link).put("pin", it.pin).put("label", it.label)) } })
         val cipher = Cipher.getInstance(MODE)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val temp = File(file.path + ".new")
@@ -117,7 +135,7 @@ class Prefs(context: Context) {
     private val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     var blockAds: Boolean get() = p.getBoolean("ads", true); set(v) = p.edit().putBoolean("ads", v).apply()
     var dns: String
-        get() = p.getString("dns", null)?.takeIf { it in Config.DNS_CHOICES } ?: Config.DNS_CHOICES.keys.first()
+        get() = p.getString("dns", null)?.takeIf { it in Config.DNS_CHOICES || it == Config.OWN } ?: Config.DNS_CHOICES.keys.first()
         set(v) = p.edit().putString("dns", v).apply()
     /** The owner wants to be connected, so an update reconnects. */
     var wanted: Boolean get() = p.getBoolean("wanted", false); set(v) = p.edit().putBoolean("wanted", v).apply()
@@ -128,5 +146,9 @@ class Prefs(context: Context) {
     var skipped: Set<String>
         get() = p.getStringSet("skipped", null)?.toSet() ?: emptySet()
         set(v) = p.edit().putStringSet("skipped", v).apply()
+    /** Websites and addresses that go around the VPN. */
+    var sites: Set<String>
+        get() = p.getStringSet("sites", null)?.toSet() ?: emptySet()
+        set(v) = p.edit().putStringSet("sites", v).apply()
     var looked: Long get() = p.getLong("looked", 0); set(v) = p.edit().putLong("looked", v).apply()
 }

@@ -1,11 +1,11 @@
 package space.vortexmc.underpass
 
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.InetAddresses
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.net.VpnService
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
@@ -20,7 +20,12 @@ import io.nekohasekai.libbox.NetworkInterface as BoxInterface
  * What the engine asks of Android. [open] makes the VPN's interface. With [owners] the engine can
  * ask which app a connection belongs to, which pausing needs.
  */
-class Platform(private val service: VpnService, private val owners: Boolean, private val open: (TunOptions) -> Int) : PlatformInterface {
+class Platform(
+    private val service: Context,
+    private val protect: (Int) -> Boolean,
+    private val owners: Boolean,
+    private val open: (TunOptions) -> Int,
+) : PlatformInterface {
     private val connectivity = service.getSystemService(ConnectivityManager::class.java)
     private val thread = HandlerThread("networks").apply { start() }
     private val handler = Handler(thread.looper)
@@ -36,7 +41,7 @@ class Platform(private val service: VpnService, private val owners: Boolean, pri
     // Keeps the engine's own connections out of the tunnel, or they would loop.
     override fun usePlatformAutoDetectInterfaceControl() = true
     override fun autoDetectInterfaceControl(fd: Int) {
-        check(service.protect(fd)) { "Android refused to protect a connection" }
+        check(protect(fd)) { "Android refused to protect a connection" }
     }
 
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {

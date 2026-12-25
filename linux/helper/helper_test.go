@@ -85,3 +85,40 @@ func TestKillSwitch(t *testing.T) {
 		t.Fatal("names could be asked from the router")
 	}
 }
+
+func TestOwnDNSAndSites(t *testing.T) {
+	for text, want := range map[string]DNS{
+		"abc.dns.example.com":                   {"tls", "abc.dns.example.com", 853, ""},
+		"https://dns.example.com/dns-query/abc": {"https", "dns.example.com", 443, "/dns-query/abc"},
+		"quic://dns.example.com:784":            {"quic", "dns.example.com", 784, ""},
+		"192.168.1.2":                           {"udp", "192.168.1.2", 53, ""},
+	} {
+		if got, err := ParseDNS(text); err != nil || got != want {
+			t.Error(text, got, err)
+		}
+	}
+	for _, bad := range []string{"", "dns", "sdns://abc", "https://u@dns.example.com", "tls://dns.example.com/x", "2001:db8::1"} {
+		if _, err := ParseDNS(bad); err == nil {
+			t.Error("accepted", bad)
+		}
+	}
+	for text, want := range map[string]string{"https://www.Example.com/p?x": "example.com", "*.example.com": "example.com", "192.0.2.7:8": "192.0.2.7", "10.1.0.0/16": "10.1.0.0/16"} {
+		if got, err := ParseSite(text); err != nil || got != want {
+			t.Error(text, got, err)
+		}
+	}
+	l, err := ParseLink("vless://00000000-1111-2222-3333-444444444444@vpn.example.com:443?security=tls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The engine takes every kind, with sites and programs excepted.
+	for _, own := range []string{"a.dns.example.com", "https://dns.example.com/q", "quic://dns.example.com", "192.168.1.2"} {
+		c := buildConfig(l, Options{BlockAds: true, DNS: "own", Own: own, Sites: []string{"example.org", "192.0.2.0/24"}, Programs: []string{"curl"}}, "", "", 23457, false)
+		engine, cancel, err := startEngine(c)
+		if err != nil {
+			t.Fatal(own, err)
+		}
+		engine.Close()
+		cancel()
+	}
+}

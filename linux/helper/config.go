@@ -11,6 +11,11 @@ type Options struct {
 	BlockAds   bool   `json:"ads"`
 	DNS        string `json:"dns"`
 	HomeDirect bool   `json:"home"`
+	// The owner's own DNS as typed; used when DNS is "own".
+	Own string `json:"own"`
+	// Websites and addresses, and programs by name, that go around the VPN.
+	Sites    []string `json:"sites"`
+	Programs []string `json:"programs"`
 }
 
 // The first two are the owner's Karing choice.
@@ -28,8 +33,22 @@ type obj = map[string]any
 // buildConfig makes the engine's settings, as the Android app's Config.kt does.
 // Routes and the kill switch are set by network.go, not by the engine.
 func buildConfig(l Link, o Options, adblock, pin string, proxyPort int, tailnet bool) string {
+	var own *DNS
+	if d, err := ParseDNS(o.Own); err == nil && o.DNS == "own" {
+		own = &d
+	}
 	if !dnsChoices[o.DNS] {
 		o.DNS = "1.1.1.1"
+	}
+	var domains, addresses []string
+	for _, text := range o.Sites {
+		switch site, err := ParseSite(text); {
+		case err != nil:
+		case isIPv4(strings.Split(site, "/")[0]):
+			addresses = append(addresses, site)
+		default:
+			domains = append(domains, site)
+		}
 	}
 	ads := o.BlockAds && adblock != ""
 	// With blocking off, AdGuard's DNS mustn't go on blocking: its unfiltered one answers instead.
@@ -38,10 +57,7 @@ func buildConfig(l Link, o Options, adblock, pin string, proxyPort int, tailnet 
 	}
 	var dnsRules []obj
 	rules := []obj{{"action": "sniff"}, {"protocol": "dns", "action": "hijack-dns"}}
-	servers := []obj{
-		{"type": "udp", "tag": "remote-dns", "server": o.DNS, "detour": "proxy"},
-		{"type": "udp", "tag": "direct-dns", "server": o.DNS},
-	}
+	servers := dnsServers(own, o.DNS, "proxy")
 	// Tailscale's own names still go to Tailscale.
 	if tailnet {
 		servers = append(servers, obj{"type": "udp", "tag": "tailnet-dns", "server": magicDNS})
@@ -51,8 +67,21 @@ func buildConfig(l Link, o Options, adblock, pin string, proxyPort int, tailnet 
 		dnsRules = append(dnsRules, obj{"rule_set": []string{"adblock"}, "action": "predefined", "rcode": "NXDOMAIN"})
 		rules = append(rules, obj{"rule_set": []string{"adblock"}, "action": "reject"})
 	}
+	// Excepted sites are also looked up at home, so they answer with servers near you.
+	if len(domains) > 0 {
+		dnsRules = append(dnsRules, obj{"domain_suffix": domains, "server": "direct-dns"})
+	}
 	if o.HomeDirect {
 		rules = append(rules, obj{"ip_is_private": true, "outbound": "direct"})
+	}
+	if len(o.Programs) > 0 {
+		rules = append(rules, obj{"process_name": o.Programs, "outbound": "direct"})
+	}
+	if len(domains) > 0 {
+		rules = append(rules, obj{"domain_suffix": domains, "outbound": "direct"})
+	}
+	if len(addresses) > 0 {
+		rules = append(rules, obj{"ip_cidr": addresses, "outbound": "direct"})
 	}
 	route := obj{"rules": rules, "final": "proxy", "default_domain_resolver": "direct-dns", "default_mark": engineMark}
 	if ads {
@@ -65,13 +94,17 @@ func buildConfig(l Link, o Options, adblock, pin string, proxyPort int, tailnet 
 		inbound = obj{"type": "mixed", "tag": "in", "listen": "127.0.0.1", "listen_port": proxyPort}
 		delete(route, "default_mark")
 	}
-	out, _ := json.Marshal(obj{
+	return marshal(obj{
 		"log":       obj{"disabled": true},
 		"dns":       obj{"servers": servers, "rules": dnsRules, "final": "remote-dns", "strategy": "ipv4_only"},
 		"inbounds":  []obj{inbound},
 		"outbounds": []obj{proxyOutbound(l, pin), {"type": "direct", "tag": "direct"}},
 		"route":     route,
 	})
+}
+
+func marshal(config obj) string {
+	out, _ := json.Marshal(config)
 	return string(out)
 }
 
