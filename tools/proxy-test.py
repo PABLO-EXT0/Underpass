@@ -7,7 +7,7 @@ network, needs no root, and prints no address, ID or key.
 
 Usage: python3 -I proxy-test.py [link file]     (default ~/vpn-test/link.txt)
 """
-import copy, hashlib, json, pathlib, random, re, socket, struct, subprocess, sys, tarfile, tempfile, time
+import base64, copy, hashlib, json, pathlib, random, re, socket, ssl, struct, subprocess, sys, tarfile, tempfile, time
 import urllib.parse as parse, urllib.request as request
 
 VERSION = "1.14.11"
@@ -122,6 +122,10 @@ def config(link, adblock):
             tls["utls"] = {"enabled": True, "fingerprint": q["fp"]}
         if q.get("allowInsecure") in ("1", "true"):
             tls["insecure"] = True
+        if not tls.get("insecure"):
+            pin = pin_if_untrusted(u.hostname, u.port, tls["server_name"])
+            if pin:
+                tls["certificate_public_key_sha256"] = [pin]
         out["tls"] = tls
     else:
         out.pop("tls", None)
@@ -130,6 +134,24 @@ def config(link, adblock):
     c["inbounds"][0].update(listen_port=PROXY)
     c["inbounds"].append({"type": "direct", "tag": "dns-in", "listen": "127.0.0.1", "listen_port": DNS})
     return c, [u.hostname, u.username, q.get("sni"), q.get("host")]
+
+
+def pin_if_untrusted(host, port, sni):
+    """Like the app: a certificate that fails the normal check has its public key pinned."""
+    try:
+        with socket.create_connection((host, port), 10) as s, ssl.create_default_context().wrap_socket(s, server_hostname=sni):
+            print("certificate: trusted, nothing pinned")
+            return None
+    except ssl.SSLCertVerificationError:
+        pass
+    loose = ssl.create_default_context()
+    loose.check_hostname, loose.verify_mode = False, ssl.CERT_NONE
+    with socket.create_connection((host, port), 10) as s, loose.wrap_socket(s, server_hostname=sni) as t:
+        der = t.getpeercert(True)
+    openssl = lambda args, data: subprocess.run(["openssl", *args], input=data, capture_output=True, check=True).stdout
+    key = openssl(["x509", "-inform", "DER", "-pubkey", "-noout"], der)
+    print("certificate: self-made or unusual, pinning its key for this run")
+    return base64.b64encode(hashlib.sha256(openssl(["pkey", "-pubin", "-outform", "DER"], key)).digest()).decode()
 
 
 def lookup(name):

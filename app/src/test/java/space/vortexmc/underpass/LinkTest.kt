@@ -57,3 +57,18 @@ class LinkTest {
         assertTrue(out.length() > 0)
     }
 }
+
+class CertTest {
+    private val link = "vless://00000000-1111-2222-3333-444444444444@192.0.2.1:443?security=tls"
+
+    @Test fun pinIsWrittenOnlyWhenTheOwnerTrustedOne() {
+        val l = Link.parse(link)
+        assertTrue(Cert.applies(l))
+        assertFalse(Config.build(l, Options(), null).contains("certificate_public_key_sha256"))
+        val pin = Cert.pin("key".toByteArray())
+        val tls = JSONObject(Config.build(l, Options(), null, pin = pin)).getJSONArray("outbounds").getJSONObject(0).getJSONObject("tls")
+        assertEquals(pin, tls.getJSONArray("certificate_public_key_sha256").getString(0))
+        assertFalse(tls.has("insecure"))
+        assertFalse(Cert.applies(Link.parse("$link&allowInsecure=1")))
+    }
+}

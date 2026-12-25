@@ -13,7 +13,7 @@ object Config {
     val DNS_CHOICES = listOf("1.1.1.1", "1.0.0.1")
 
     /** [proxyPort] makes a local proxy instead of a VPN, for testing on a computer. */
-    fun build(link: Link, options: Options, adblock: String?, proxyPort: Int? = null): String {
+    fun build(link: Link, options: Options, adblock: String?, proxyPort: Int? = null, pin: String = ""): String {
         val ads = options.blockAds && adblock != null
         val dnsRules = JSONArray()
         if (ads) dnsRules.put(obj("rule_set" to list("adblock"), "action" to "predefined", "rcode" to "NXDOMAIN"))
@@ -41,12 +41,12 @@ object Config {
                 "rules" to dnsRules, "final" to "remote-dns", "strategy" to "ipv4_only",
             ),
             "inbounds" to list(inbound),
-            "outbounds" to list(outbound(link), obj("type" to "direct", "tag" to "direct")),
+            "outbounds" to list(outbound(link, pin), obj("type" to "direct", "tag" to "direct")),
             "route" to route,
         ).toString()
     }
 
-    private fun outbound(l: Link): JSONObject {
+    private fun outbound(l: Link, pin: String): JSONObject {
         val o = obj("type" to "vless", "tag" to "proxy", "server" to l.host, "server_port" to l.port,
             "uuid" to l.id, "packet_encoding" to "xudp", "domain_resolver" to "direct-dns")
         if (l.flow.isNotEmpty()) o.put("flow", l.flow)
@@ -56,6 +56,8 @@ object Config {
             if (l.insecure) tls.put("insecure", true)
             if (l.fingerprint.isNotEmpty()) tls.put("utls", obj("enabled" to true, "fingerprint" to l.fingerprint))
             if (l.security == "reality") tls.put("reality", obj("enabled" to true, "public_key" to l.publicKey, "short_id" to l.shortId))
+            // A server with a self-made certificate: only the key the owner agreed to is accepted.
+            if (l.security == "tls" && pin.isNotEmpty()) tls.put("certificate_public_key_sha256", list(pin))
             o.put("tls", tls)
         }
         when (l.transport) {

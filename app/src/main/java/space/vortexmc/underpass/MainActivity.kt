@@ -70,11 +70,12 @@ class MainActivity : Activity() {
             Status.State.CONNECTING -> "Connecting…" to "Checking that ${Status.server} answers."
             Status.State.ON -> "Connected" to "Every app goes through ${Status.server}."
             Status.State.NO_ANSWER -> "The server isn't answering" to
-                "Traffic is held, not sent around the VPN. Check your internet, or pick another server."
+                Status.problem.ifEmpty { "Traffic is held, not sent around the VPN. Check your internet, or pick another server." }
+            Status.State.HELD -> "Not working, traffic is held" to Status.problem
         }
         text(headline, 24f, when (Status.state) {
             Status.State.ON -> Color.rgb(110, 220, 160)
-            Status.State.NO_ANSWER -> Color.rgb(240, 180, 90)
+            Status.State.NO_ANSWER, Status.State.HELD -> Color.rgb(240, 180, 90)
             else -> Color.rgb(215, 218, 224)
         })
         text(detail)
@@ -119,13 +120,34 @@ class MainActivity : Activity() {
     private fun connect() {
         if (store.active == null) return say("Add a server first.")
         val ask = VpnService.prepare(this)
-        if (ask != null) startActivityForResult(ask, ASK_VPN) else Vpn.connect(this)
+        if (ask != null) startActivityForResult(ask, ASK_VPN) else start()
     }
 
     /** Something the engine reads was changed, so a running connection starts again. */
     private fun changed() {
-        if (Status.state != Status.State.OFF) Vpn.connect(this)
+        if (Status.state != Status.State.OFF) start()
         draw()
+    }
+
+    /** Connects, after asking about a certificate that phones don't trust, the first time. */
+    private fun start() {
+        val profile = store.active ?: return
+        val link = runCatching { Link.parse(profile.link) }.getOrNull()
+        if (link == null || profile.pin.isNotEmpty() || !Cert.applies(link)) return Vpn.connect(this).let {}
+        worker.execute {
+            // No answer means no question: the VPN starts and says that the server isn't answering.
+            val seen = Cert.inspect(link)
+            runOnUiThread {
+                if (isFinishing || store.activeId != profile.id) return@runOnUiThread
+                if (seen == null || seen.trusted) Vpn.connect(this)
+                else AlertDialog.Builder(this).setTitle("Trust this server?")
+                    .setMessage("The certificate of ${link.name} is self-made or unusual. That is normal for a server you set up yourself.\n\n" +
+                        "If it is yours, Underpass remembers its key and stops if the key ever changes.")
+                    .setPositiveButton("Trust") { _, _ -> store.trust(profile.id, seen.pin); Vpn.connect(this) }
+                    .setNegativeButton("Don't connect") { _, _ -> Vpn.disconnect(this) }
+                    .show()
+            }
+        }
     }
 
     private fun add(link: String) {
@@ -179,7 +201,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         if (request == ASK_VPN) {
-            if (result == RESULT_OK) Vpn.connect(this) else say("Underpass needs that permission to work as a VPN.")
+            if (result == RESULT_OK) start() else say("Underpass needs that permission to work as a VPN.")
             return
         }
         IntentIntegrator.parseActivityResult(request, result, data)?.contents?.let(::add)

@@ -39,7 +39,10 @@ class Platform(private val service: VpnService, private val open: (TunOptions) -
         val c = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = tell(listener, network)
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = tell(listener, network)
-            override fun onLost(network: Network) = listener.updateDefaultInterface("", -1, false, false)
+            override fun onLost(network: Network) {
+                last = null
+                listener.updateDefaultInterface("", -1, false, false)
+            }
         }
         // The request leaves out VPNs, so this follows the real Wi-Fi or mobile network.
         val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()

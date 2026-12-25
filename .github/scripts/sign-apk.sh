@@ -18,7 +18,7 @@ trap 'rm -rf "$WORK"' EXIT
 "$TOOLS/apksigner" sign --ks "$WORK/key.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" \
   --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
   --v4-signing-enabled false --out "$WORK/signed.apk" "$WORK/aligned.apk"
-"$TOOLS/apksigner" verify --min-sdk-version 31 --print-certs "$WORK/signed.apk" >"$WORK/certs.txt"
+"$TOOLS/apksigner" verify --min-sdk-version 33 --print-certs "$WORK/signed.apk" >"$WORK/certs.txt"
 CERT=$(sed -n 's/.*certificate SHA-256 digest: *//p' "$WORK/certs.txt" | sort -u)
 if ! [[ "$CERT" =~ ^[0-9a-f]{64}$ ]]; then
   echo "Expected exactly one signing certificate, got:" >&2

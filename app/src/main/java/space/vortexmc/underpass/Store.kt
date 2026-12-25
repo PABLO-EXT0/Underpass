@@ -14,7 +14,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** A saved server. [link] is secret. */
-data class Profile(val id: String, val link: String) {
+data class Profile(val id: String, val link: String, val pin: String = "") {
     val name: String get() = runCatching { Link.parse(link).name }.getOrDefault("Unreadable server")
     override fun toString() = "Profile($id)"
 }
@@ -51,6 +51,12 @@ class Store(context: Context) {
         return p
     }
 
+    /** Remembers the key that the owner agreed to trust for this server. */
+    fun trust(id: String, pin: String) {
+        profiles = profiles.map { if (it.id == id) it.copy(pin = pin) else it }
+        save()
+    }
+
     fun select(id: String) { activeId = id; save() }
 
     fun remove(id: String) {
@@ -67,7 +73,7 @@ class Store(context: Context) {
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV))
             val j = JSONObject(String(cipher.doFinal(bytes, IV, bytes.size - IV), Charsets.UTF_8))
             val list = j.getJSONArray("profiles")
-            profiles = (0 until list.length()).map { list.getJSONObject(it).let { p -> Profile(p.getString("id"), p.getString("link")) } }
+            profiles = (0 until list.length()).map { list.getJSONObject(it).let { p -> Profile(p.getString("id"), p.getString("link"), p.optString("pin")) } }
             activeId = j.optString("active").ifEmpty { null }
         } catch (e: Exception) {
             broken = true
@@ -77,7 +83,7 @@ class Store(context: Context) {
     private fun save() {
         if (broken) return
         val j = JSONObject().put("active", activeId ?: "")
-            .put("profiles", JSONArray().apply { profiles.forEach { put(JSONObject().put("id", it.id).put("link", it.link)) } })
+            .put("profiles", JSONArray().apply { profiles.forEach { put(JSONObject().put("id", it.id).put("link", it.link).put("pin", it.pin)) } })
         val cipher = Cipher.getInstance(MODE)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val temp = File(file.path + ".new")
@@ -113,5 +119,7 @@ class Prefs(context: Context) {
     var dns: String
         get() = p.getString("dns", null)?.takeIf { it in Config.DNS_CHOICES } ?: Config.DNS_CHOICES[0]
         set(v) = p.edit().putString("dns", v).apply()
+    /** The owner wants to be connected, so an update reconnects. */
+    var wanted: Boolean get() = p.getBoolean("wanted", false); set(v) = p.edit().putBoolean("wanted", v).apply()
     var looked: Long get() = p.getLong("looked", 0); set(v) = p.edit().putLong("looked", v).apply()
 }
