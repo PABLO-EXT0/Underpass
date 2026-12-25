@@ -42,6 +42,21 @@ object Pausing {
 }
 
 /**
+ * Grabbit downloads torrents only through this VPN, so it may ask whether it is on. It learns
+ * two yes-or-no answers and can change nothing.
+ */
+object Grabbit {
+    const val APP = "com.grabbit.android"
+
+    /** SHA-256 of the certificate that Grabbit is signed with. */
+    const val CERTIFICATE = "329f4f9a965c19564e24f15640973ff1718a79191b6fd3f261a1e9dc7a281bf5"
+
+    /** True when the caller's uid owns Grabbit, signed with its certificate. */
+    fun allowed(packages: List<String>, signed: (String, ByteArray) -> Boolean): Boolean =
+        APP in packages && signed(APP, CERTIFICATE.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
+}
+
+/**
  * Boxcar sends files straight to the other device over Wi-Fi, which a VPN stands in the way of,
  * so it always goes around this one. Everything else stays in.
  */
@@ -73,8 +88,8 @@ class Resume : BroadcastReceiver() {
 }
 
 /**
- * How Lastgig asks for a pause. Only [call] does anything. The list of apps is kept in memory,
- * and lifted when Lastgig's process dies or the VPN stops.
+ * How Lastgig asks for a pause, and Grabbit whether the VPN is on. Only [call] does anything.
+ * The list of paused apps is kept in memory, and lifted when Lastgig's process dies or the VPN stops.
  */
 class PauseProvider : ContentProvider() {
     override fun onCreate() = true
@@ -82,10 +97,18 @@ class PauseProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val c = context!!
         val packages = c.packageManager.getPackagesForUid(Binder.getCallingUid())?.toList().orEmpty()
-        val allowed = Pausing.allowed(packages) { app, sha ->
-            c.packageManager.hasSigningCertificate(app, sha, PackageManager.CERT_INPUT_SHA256)
+        val signed = Boxcar.signed(c)
+        if (method == "connected") {
+            if (!Grabbit.allowed(packages, signed)) throw SecurityException("Only Grabbit may ask this.")
+            return Bundle().apply {
+                putInt("version", 1)
+                // The server answers through the tunnel, not merely "a tunnel is up".
+                putBoolean("connected", Status.state == Status.State.ON)
+                // False when Grabbit is among the apps that go around the VPN.
+                putBoolean("inside", Vpn.carries(Grabbit.APP))
+            }
         }
-        if (!allowed) throw SecurityException("Only Lastgig may do this.")
+        if (!Pausing.allowed(packages, signed)) throw SecurityException("Only Lastgig may do this.")
         val answer = when (method) {
             "status" -> Vpn.status()
             "resume" -> Vpn.unpause()

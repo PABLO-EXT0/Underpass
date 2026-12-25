@@ -54,6 +54,16 @@ class PauseTest {
         assertFalse(Pausing.allowed(emptyList(), right))
     }
 
+    @Test fun onlyGrabbitWithItsCertificateMayAsk() {
+        val right = { app: String, sha: ByteArray ->
+            app == Grabbit.APP && sha.joinToString("") { "%02x".format(it) } == Grabbit.CERTIFICATE
+        }
+        assertTrue(Grabbit.allowed(listOf(Grabbit.APP), right))
+        assertFalse(Grabbit.allowed(listOf(Grabbit.APP)) { _, _ -> false })
+        assertFalse(Grabbit.allowed(listOf(Pausing.LASTGIG), right))
+        assertFalse(Grabbit.allowed(emptyList(), right))
+    }
+
     private val uids = mapOf(
         "me" to 10001, Pausing.LASTGIG to 10002, "video" to 10003, "twin" to 10003,
         "game" to 10004, "system" to 1000, "systemOfSecondUser" to 1001000,

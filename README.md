@@ -22,6 +22,8 @@ A VPN app for your own server, for Android and Linux.
   device while you're connected. This includes its update checks.
 - On Android, the Lastgig quota app can cut chosen apps' internet while the VPN
   stays on. Only Lastgig can ask, and you can resume them in Underpass.
+- On Android, Grabbit can ask whether you're connected, so that it downloads
+  torrents only through your server. Only Grabbit can ask, and it can change nothing.
 - On Android, stays connected when swiped away from recent apps, and connects
   again after a phone restart or an update. It asks to be left out of battery
   saving, and offers Android's Always-on VPN. Disconnect stays disconnected,
