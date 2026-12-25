@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
@@ -262,6 +263,18 @@ class Vpn : VpnService(), CommandServerHandler {
         fun look(c: Context, link: Link): Cert.Seen? {
             val vpn = instance
             return Cert.inspect(link, outside(c)) { socket -> vpn?.let { check(it.protect(socket)) } }
+        }
+
+        /** Bytes down and up through the tunnel since it was made. Null when there is none. */
+        fun traffic(c: Context): Pair<Long, Long>? {
+            val m = c.getSystemService(ConnectivityManager::class.java)
+            @Suppress("DEPRECATION")
+            val name = m.allNetworks.firstOrNull { m.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+                ?.let { m.getLinkProperties(it)?.interfaceName } ?: return null
+            // What the engine writes into the tunnel is what was downloaded.
+            val down = TrafficStats.getRxBytes(name)
+            val up = TrafficStats.getTxBytes(name)
+            return if (down < 0 || up < 0) null else down to up
         }
 
         /** How long the server takes to accept a connection, around the VPN. Null if it doesn't. Blocks. */

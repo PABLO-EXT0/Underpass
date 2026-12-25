@@ -6,11 +6,9 @@ import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Color
-import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
-import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.format.DateUtils
@@ -42,7 +40,9 @@ class MainActivity : Activity() {
     /** What the last speed test said, by profile. */
     private val delays = HashMap<String, String>()
     private var live: TextView? = null
-    private var last = 0L to 0L
+    private var last: Pair<Long, Long>? = null
+    private var sampled = 0L
+    private var rate = ""
     private val tick = object : Runnable {
         override fun run() {
             traffic()
@@ -67,19 +67,27 @@ class MainActivity : Activity() {
         if (now - prefs.looked !in 0 until 86_400_000L) { prefs.looked = now; look(false) }
     }
 
-    override fun onStart() { super.onStart(); Status.listener = ::draw; last = 0L to 0L; draw(); column.post(tick) }
+    override fun onStart() { super.onStart(); Status.listener = ::draw; sampled = 0L; rate = ""; draw(); column.post(tick) }
     override fun onStop() { Status.listener = null; column.removeCallbacks(tick); super.onStop() }
 
-    /** The engine's own traffic, which is what goes to the server and back. */
+    /** How long it has been up, and what goes through the tunnel. */
     private fun traffic() {
         val view = live ?: return
-        val down = TrafficStats.getUidRxBytes(Process.myUid())
-        val up = TrafficStats.getUidTxBytes(Process.myUid())
         fun size(b: Long) = Formatter.formatShortFileSize(this, b)
         val time = DateUtils.formatElapsedTime((SystemClock.elapsedRealtime() - Status.since) / 1000)
-        view.text = if (last.first == 0L) "Connected for $time"
-        else "Connected for $time\n↓ ${size(down - last.first)}/s   ↑ ${size(up - last.second)}/s"
-        last = down to up
+        val now = Vpn.traffic(this)
+        val at = SystemClock.elapsedRealtime()
+        if (now != null && at - sampled >= 900) {
+            val seconds = (at - sampled) / 1000.0
+            val before = last
+            rate = if (sampled == 0L || before == null) "" else
+                "↓ ${size(((now.first - before.first) / seconds).toLong().coerceAtLeast(0))}/s   " +
+                    "↑ ${size(((now.second - before.second) / seconds).toLong().coerceAtLeast(0))}/s"
+            last = now
+            sampled = at
+        }
+        view.text = listOfNotNull("Connected for $time", rate.ifEmpty { null },
+            now?.let { "Total ↓ ${size(it.first)}   ↑ ${size(it.second)}" }).joinToString("\n")
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
