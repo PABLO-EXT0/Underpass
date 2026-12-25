@@ -11,10 +11,12 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
@@ -25,6 +27,9 @@ import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -42,10 +47,15 @@ object Status {
         private set
     var server = ""
         private set
+
+    /** When the tunnel came up, by the clock that runs since the phone started. */
+    var since = 0L
+        private set
     var listener: (() -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
 
     fun set(state: State, problem: String = "", server: String = this.server) = main.post {
+        if (state == State.OFF) since = 0 else if (state == State.ON && since == 0L) since = SystemClock.elapsedRealtime()
         this.state = state
         this.problem = problem
         this.server = server
@@ -84,7 +94,7 @@ class Vpn : VpnService(), CommandServerHandler {
         notice()
         val store = Store(this)
         val profile = store.active
-        val options = Options(prefs.blockAds, prefs.dns)
+        val options = Options(prefs.blockAds, prefs.dns, prefs.homeDirect)
         engine.execute {
             if (profile == null) stop(if (store.broken) "Your saved servers can't be read." else "Add a server first.", startId)
             else start(profile, options, startId)
@@ -154,7 +164,11 @@ class Vpn : VpnService(), CommandServerHandler {
         val dns = options.dnsServerAddress
         while (dns.hasNext()) b.addDnsServer(dns.next())
         b.addRoute("0.0.0.0", 0)
-        // No app is left out, and IPv6 has no route here, which makes Android block it.
+        for (app in Prefs(this).skipped) {
+            // One that was removed from the phone is just passed over.
+            runCatching { b.addDisallowedApplication(app) }
+        }
+        // IPv6 has no route here, which makes Android block it.
         val fd = b.establish() ?: error("Android refused the VPN")
         val old = tun
         tun = fd
@@ -251,6 +265,32 @@ class Vpn : VpnService(), CommandServerHandler {
             return Cert.inspect(link, outside(c)) { socket -> vpn?.let { check(it.protect(socket)) } }
         }
 
+        /** Bytes down and up through the tunnel since it was made. Null when there is none. */
+        fun traffic(c: Context): Pair<Long, Long>? {
+            val m = c.getSystemService(ConnectivityManager::class.java)
+            @Suppress("DEPRECATION")
+            val name = m.allNetworks.firstOrNull { m.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+                ?.let { m.getLinkProperties(it)?.interfaceName } ?: return null
+            // What the engine writes into the tunnel is what was downloaded.
+            val down = TrafficStats.getRxBytes(name)
+            val up = TrafficStats.getTxBytes(name)
+            return if (down < 0 || up < 0) null else down to up
+        }
+
+        /** How long the server takes to accept a connection, around the VPN. Null if it doesn't. Blocks. */
+        fun ping(c: Context, link: Link): Long? = runCatching {
+            val network = outside(c)
+            Socket().use { s ->
+                s.bind(InetSocketAddress(0))
+                instance?.let { check(it.protect(s)) }
+                network?.bindSocket(s)
+                val address = network?.getByName(link.host) ?: InetAddress.getByName(link.host)
+                val from = SystemClock.elapsedRealtime()
+                s.connect(InetSocketAddress(address, link.port), 5000)
+                SystemClock.elapsedRealtime() - from
+            }
+        }.getOrNull()
+
         /** The real Wi-Fi or mobile network. */
         @Suppress("DEPRECATION")
         private fun outside(c: Context): Network? {
@@ -286,9 +326,11 @@ class Vpn : VpnService(), CommandServerHandler {
     }
 }
 
-/** Installing an update stops the app, so this connects again. */
+/** Installing an update or restarting the phone stops the app, so this connects again. */
 class Updated : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        if (i.action == Intent.ACTION_MY_PACKAGE_REPLACED && Prefs(c).wanted && VpnService.prepare(c) == null) Vpn.connect(c)
+        val prefs = Prefs(c)
+        val why = i.action == Intent.ACTION_MY_PACKAGE_REPLACED || (i.action == Intent.ACTION_BOOT_COMPLETED && prefs.onBoot)
+        if (why && prefs.wanted && VpnService.prepare(c) == null) Vpn.connect(c)
     }
 }

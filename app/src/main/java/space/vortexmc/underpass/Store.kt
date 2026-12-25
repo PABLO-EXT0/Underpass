@@ -117,9 +117,16 @@ class Prefs(context: Context) {
     private val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     var blockAds: Boolean get() = p.getBoolean("ads", true); set(v) = p.edit().putBoolean("ads", v).apply()
     var dns: String
-        get() = p.getString("dns", null)?.takeIf { it in Config.DNS_CHOICES } ?: Config.DNS_CHOICES[0]
+        get() = p.getString("dns", null)?.takeIf { it in Config.DNS_CHOICES } ?: Config.DNS_CHOICES.keys.first()
         set(v) = p.edit().putString("dns", v).apply()
     /** The owner wants to be connected, so an update reconnects. */
     var wanted: Boolean get() = p.getBoolean("wanted", false); set(v) = p.edit().putBoolean("wanted", v).apply()
+    /** Off sends home network addresses through the server too. */
+    var homeDirect: Boolean get() = p.getBoolean("home", true); set(v) = p.edit().putBoolean("home", v).apply()
+    var onBoot: Boolean get() = p.getBoolean("boot", true); set(v) = p.edit().putBoolean("boot", v).apply()
+    /** Apps that go around the VPN. None unless the owner picks some. */
+    var skipped: Set<String>
+        get() = p.getStringSet("skipped", null)?.toSet() ?: emptySet()
+        set(v) = p.edit().putStringSet("skipped", v).apply()
     var looked: Long get() = p.getLong("looked", 0); set(v) = p.edit().putLong("looked", v).apply()
 }
