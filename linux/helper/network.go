@@ -70,6 +70,32 @@ func isTunnel(iface string) bool {
 	return false
 }
 
+// routesIntact reports whether what routesOn set is still there.
+func routesIntact() bool {
+	for _, pref := range []string{prefOwn, prefDNS, prefLocal, prefAll} {
+		if out, err := run("", "ip", "rule", "show", "pref", pref); err == nil && strings.TrimSpace(out) == "" {
+			return false
+		}
+	}
+	out, err := run("", "ip", "route", "show", "table", table)
+	return err == nil && strings.Contains(out, tunName)
+}
+
+// carried reports whether a ppp link runs over another network, as a VPN does.
+// One that is itself the connection (PPPoE, a modem) leaves no other default route.
+func carried(iface string) bool {
+	out, _ := run("", "ip", "-4", "route", "show", "table", "main", "default")
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		for i := 0; i+1 < len(f); i++ {
+			if f[i] == "dev" && f[i+1] != iface && f[i+1] != tunName {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // otherVPN names the interface of another VPN that carries the internet, or nothing.
 func otherVPN() (string, error) {
 	// Asked for two far apart addresses, since some VPNs take the internet in halves.
@@ -82,7 +108,8 @@ func otherVPN() (string, error) {
 		if json.Unmarshal([]byte(out), &routes) != nil || len(routes) == 0 {
 			return "", errors.New("This computer has no network right now.")
 		}
-		if dev := routes[0].Dev; dev != tunName && isTunnel(dev) {
+		dev := routes[0].Dev
+		if dev != tunName && isTunnel(dev) && (!strings.HasPrefix(dev, "ppp") || carried(dev)) {
 			return dev, nil
 		}
 	}

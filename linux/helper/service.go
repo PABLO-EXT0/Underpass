@@ -157,12 +157,13 @@ func (s *daemon) connect(c net.Conn, r Request) error {
 	held = true
 	ctx, stop := context.WithCancel(context.Background())
 	s.stopping = stop
-	go s.watch(ctx, l, r.Pin, r.HomeDirect)
+	go s.watch(ctx, l, r.Pin)
+	go s.keep(ctx, r.HomeDirect, exists("tailscale0"))
 	return nil
 }
 
 // watch checks through the tunnel that the server answers, and if not, why.
-func (s *daemon) watch(ctx context.Context, l Link, pin string, home bool) {
+func (s *daemon) watch(ctx context.Context, l Link, pin string) {
 	client := &http.Client{
 		Timeout:       7 * time.Second,
 		Transport:     &http.Transport{DisableKeepAlives: true},
@@ -206,14 +207,42 @@ func (s *daemon) watch(ctx context.Context, l Link, pin string, home bool) {
 				why = vpnWords(other)
 			}
 		}
-		if ctx.Err() != nil {
+		// Under the lock, so a disconnect can't be followed by a late "on".
+		s.work.Lock()
+		if ctx.Err() == nil {
+			if ok {
+				s.set("on", "", l.Name)
+			} else if misses >= 2 {
+				s.set("no_answer", why, l.Name)
+			}
+		}
+		s.work.Unlock()
+	}
+}
+
+// keep puts the kill switch and the routes back when something else removed them,
+// such as a firewall or network service that restarted.
+func (s *daemon) keep(ctx context.Context, home, tailnet bool) {
+	for {
+		select {
+		case <-ctx.Done():
 			return
+		case <-time.After(2 * time.Second):
 		}
-		if ok {
-			s.set("on", "", l.Name)
-		} else if misses >= 2 {
-			s.set("no_answer", why, l.Name)
+		s.work.Lock()
+		if ctx.Err() == nil {
+			// Tailscale that started or stopped since needs other rules.
+			changed := exists("tailscale0") != tailnet
+			if changed || !guardIsOn() {
+				if guardOn(home) == nil {
+					tailnet = exists("tailscale0")
+				}
+			}
+			if changed || !routesIntact() {
+				routesOn()
+			}
 		}
+		s.work.Unlock()
 	}
 }
 

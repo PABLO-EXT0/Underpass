@@ -246,6 +246,13 @@ def main():
     check("IPv6 does not leave", client("import socket;s=socket.socket(10,2);s.sendto(b'x',('2001:db8::1',9));print('sent')") is None)
     check("nothing went around the tunnel", leaked() == start, f"{leaked() - start} packets")
 
+    for what, broken in (("the firewall is flushed", "nft flush ruleset"),
+                         ("the rules and routes are flushed", "ip rule del pref 8993; ip route flush table 5511")):
+        intact = network()
+        sh(broken, "up-client")
+        time.sleep(5)
+        check(f"{what}: put back", network() == intact and get() == "203.0.113.10")
+
     r = app.ask("connect", **options)
     check("switching servers works without a gap", r.get("ok") and wait_state(app, "on").get("state") == "on" and leaked() == start)
 

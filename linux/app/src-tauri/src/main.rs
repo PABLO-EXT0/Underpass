@@ -6,7 +6,10 @@ mod store;
 
 use std::{
     path::PathBuf,
-    sync::{Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, MutexGuard,
+    },
 };
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
@@ -24,6 +27,8 @@ struct Lines {
     side: Mutex<Line>,
     /// Held while the saved files are read and written.
     files: Mutex<()>,
+    /// The helper went away under a connection: ask again until it takes the request.
+    dropped: AtomicBool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -203,6 +208,7 @@ async fn connect(app: AppHandle) -> Result<Value, String> {
             "op": "connect", "link": p.link, "pin": p.pin,
             "ads": prefs.ads, "dns": prefs.dns, "home": prefs.home,
         }))?;
+        app.state::<Lines>().dropped.store(false, Ordering::SeqCst);
         // A refusal that left the traffic held is still "wanted".
         let held = ask(&app, json!({"op": "status"})).is_ok_and(|s| s["state"] != "off");
         set_prefs(&app, |p| p.wanted = held)?;
@@ -214,6 +220,7 @@ async fn connect(app: AppHandle) -> Result<Value, String> {
 
 fn stop(app: &AppHandle) -> Result<(), String> {
     set_prefs(app, |p| p.wanted = false)?;
+    app.state::<Lines>().dropped.store(false, Ordering::SeqCst);
     let lines = app.state::<Lines>();
     let mut line = lock(&lines.tunnel);
     let answer = line.ask(&json!({"op": "disconnect"}))?;
@@ -226,12 +233,17 @@ async fn disconnect(app: AppHandle) -> Result<(), String> {
     work(move || stop(&app)).await
 }
 
-/// True when the helper restarted under a running connection, which then needs asking again.
+/// True while a connection the helper lost, by restarting, needs asking again and
+/// the helper is there to ask. It holds the traffic only for a short while.
 #[tauri::command]
 fn lost(lines: State<'_, Lines>) -> bool {
     // Never waits: a busy line is connecting.
-    let Ok(mut line) = lines.tunnel.try_lock() else { return false };
-    line.open() && line.ask(&json!({"op": "status"})).is_err()
+    if let Ok(mut line) = lines.tunnel.try_lock() {
+        if line.open() && line.ask(&json!({"op": "status"})).is_err() {
+            lines.dropped.store(true, Ordering::SeqCst);
+        }
+    }
+    lines.dropped.load(Ordering::SeqCst) && Line::default().ask(&json!({"op": "status"})).is_ok()
 }
 
 #[tauri::command]
