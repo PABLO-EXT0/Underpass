@@ -1,6 +1,7 @@
 # Releasing
 
-1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`. Android and
+   Linux share the number and are released together.
 2. Merge into `main`. The release workflow builds, signs, creates the release
    `v<version>` and writes `latest.json` to the `feed` branch. A push that does
    not raise `versionCode` publishes nothing. No approval step: the owner chose that.

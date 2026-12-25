@@ -133,8 +133,12 @@ def server():
     return spawn("up-server", [SINGBOX, "run", "-c", str(WORK / "server.json")], "server")
 
 
+# The capabilities that the service file leaves the helper, and no others.
+CAPS = ["setpriv", "--bounding-set=-all,+net_admin,+net_raw,+net_bind_service,+chown", "--no-new-privs"]
+
+
 def helper():
-    p = spawn("up-client", [HELPER, "run", "--uid", str(UID), "--socket", str(WORK / "run/helper.sock"),
+    p = spawn("up-client", [*CAPS, HELPER, "run", "--uid", str(UID), "--socket", str(WORK / "run/helper.sock"),
                             "--state", str(WORK / "state")], "helper")
     for _ in range(100):
         time.sleep(0.05)
