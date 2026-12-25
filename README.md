@@ -1,2 +1,40 @@
 # Underpass
-VPN app for your own server
+
+A VPN app for your own server. Android first.
+
+- Sends every app's traffic through your VLESS server (TCP, WebSocket, gRPC,
+  HTTPUpgrade or HTTP; with TLS or Reality).
+- Add servers by pasting a `vless://` link or scanning its QR code. Keep as
+  many as you like and pick the active one.
+- Blocks ads and trackers by domain with AdGuard's DNS filter. It cannot remove
+  ads that come from the same domain as the video, such as YouTube's.
+- Servers are stored encrypted and are left out of backups.
+- Updates itself from this repository's releases.
+
+## Limits
+
+- Phone only for now. Linux and Windows are planned.
+- IPv6 is blocked while connected, not tunnelled.
+- Android does not send hotspot devices through a phone's VPN.
+- Android's "Private DNS" setting skips the DNS part of ad blocking.
+- If the app or its engine stops, only Android's "Block connections without VPN"
+  setting keeps traffic from going out directly. Turn it on.
+
+## Building
+
+Needs Go 1.27, JDK 21, Gradle 9.9.4, and the Android SDK with NDK 28.2.
+
+```sh
+engine/build.sh                      # the engine and the ad list
+gradle :app:testDebugUnitTest :app:assembleDebug
+```
+
+`tools/proxy-test.py` tries the app's settings on a Linux computer as a local
+proxy, without changing its network.
+
+## License and thanks
+
+GPL-3.0-or-later. The engine is [sing-box](https://github.com/SagerNet/sing-box)
+(GPL-3.0-or-later); Underpass is not affiliated with it. The ad list is compiled
+from [AdGuard's DNS filter](https://github.com/AdguardTeam/AdGuardSDNSFilter)
+(GPL-3.0). QR codes are read with [ZXing](https://github.com/zxing/zxing).
