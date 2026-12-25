@@ -6,10 +6,15 @@ import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Color
+import android.net.TrafficStats
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
+import android.text.format.DateUtils
+import android.text.format.Formatter
 import android.view.View
 import android.view.WindowInsets
 import android.widget.Button
@@ -34,6 +39,16 @@ class MainActivity : Activity() {
     /** Raised by each new Connect or Disconnect, so an older check doesn't act. */
     private var asked = 0
     private var update: Update? = null
+    /** What the last speed test said, by profile. */
+    private val delays = HashMap<String, String>()
+    private var live: TextView? = null
+    private var last = 0L to 0L
+    private val tick = object : Runnable {
+        override fun run() {
+            traffic()
+            column.postDelayed(this, 1000)
+        }
+    }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -52,8 +67,20 @@ class MainActivity : Activity() {
         if (now - prefs.looked !in 0 until 86_400_000L) { prefs.looked = now; look(false) }
     }
 
-    override fun onStart() { super.onStart(); Status.listener = ::draw; draw() }
-    override fun onStop() { Status.listener = null; super.onStop() }
+    override fun onStart() { super.onStart(); Status.listener = ::draw; last = 0L to 0L; draw(); column.post(tick) }
+    override fun onStop() { Status.listener = null; column.removeCallbacks(tick); super.onStop() }
+
+    /** The engine's own traffic, which is what goes to the server and back. */
+    private fun traffic() {
+        val view = live ?: return
+        val down = TrafficStats.getUidRxBytes(Process.myUid())
+        val up = TrafficStats.getUidTxBytes(Process.myUid())
+        fun size(b: Long) = Formatter.formatShortFileSize(this, b)
+        val time = DateUtils.formatElapsedTime((SystemClock.elapsedRealtime() - Status.since) / 1000)
+        view.text = if (last.first == 0L) "Connected for $time"
+        else "Connected for $time\n↓ ${size(down - last.first)}/s   ↑ ${size(up - last.second)}/s"
+        last = down to up
+    }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -62,6 +89,44 @@ class MainActivity : Activity() {
 
     private fun button(words: String, tap: () -> Unit) =
         Button(this).apply { text = words; isAllCaps = false; setOnClickListener { tap() } }.also(column::addView)
+
+    private fun toggle(words: String, on: Boolean, set: (Boolean) -> Unit) {
+        Switch(this).apply {
+            text = words; setTextColor(Color.rgb(215, 218, 224)); isChecked = on
+            setPadding(0, dp(12), 0, dp(12))
+            setOnCheckedChangeListener { _, v -> set(v) }
+        }.also(column::addView)
+    }
+
+    private fun test() {
+        val app = applicationContext
+        for (p in store.profiles) {
+            val link = runCatching { Link.parse(p.link) }.getOrNull() ?: continue
+            delays[p.id] = "…"
+            certificates.execute {
+                val ms = Vpn.ping(app, link)
+                runOnUiThread {
+                    delays[p.id] = if (ms == null) "no answer" else "$ms ms"
+                    if (!isDestroyed) draw()
+                }
+            }
+        }
+        draw()
+    }
+
+    private fun pickApps() {
+        val launchers = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(launchers, 0)
+            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
+            .filter { it.first != packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
+        val chosen = prefs.skipped.toMutableSet()
+        AlertDialog.Builder(this).setTitle("Apps that skip the VPN")
+            .setMultiChoiceItems(apps.map { it.second }.toTypedArray(), BooleanArray(apps.size) { apps[it].first in chosen }) { _, i, on ->
+                if (on) chosen.add(apps[i].first) else chosen.remove(apps[i].first)
+            }
+            .setPositiveButton("Save") { _, _ -> if (chosen != prefs.skipped) { prefs.skipped = chosen; changed() } }
+            .setNegativeButton("Cancel", null).show()
+    }
 
     private fun draw() {
         column.removeAllViews()
@@ -82,6 +147,8 @@ class MainActivity : Activity() {
             else -> Color.rgb(215, 218, 224)
         })
         text(detail)
+        live = if (Status.since > 0) text("", 15f) else null
+        traffic()
         button(if (on) "Disconnect" else "Connect") { if (on) disconnect() else connect() }
             .apply { textSize = 20f; minHeight = dp(64) }
 
@@ -90,10 +157,11 @@ class MainActivity : Activity() {
         if (store.profiles.isEmpty()) text("Copy a vless:// link and tap Paste link, or scan its QR code.")
         for (p in store.profiles) {
             val chosen = p.id == store.activeId
-            button((if (chosen) "●  " else "○  ") + p.name) { store.select(p.id); changed() }
+            button((if (chosen) "●  " else "○  ") + p.name + (delays[p.id]?.let { "   $it" } ?: "")) { store.select(p.id); changed() }
                 .setOnLongClickListener { ask(p); true }
         }
         if (store.profiles.isNotEmpty()) text("Hold a server to remove it.", 13f, Color.rgb(140, 145, 155))
+        if (store.profiles.isNotEmpty()) button("Test speed") { test() }
         button("Paste link") {
             val clip = getSystemService(ClipboardManager::class.java).primaryClip
             add(clip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty())
@@ -104,15 +172,16 @@ class MainActivity : Activity() {
         }
 
         text("Settings", 20f, Color.WHITE)
-        Switch(this).apply {
-            text = "Block ads (AdGuard's list)"; setTextColor(Color.rgb(215, 218, 224)); isChecked = prefs.blockAds
-            setPadding(0, dp(12), 0, dp(12))
-            setOnCheckedChangeListener { _, v -> prefs.blockAds = v; changed() }
-        }.also(column::addView)
-        button("DNS: ${prefs.dns}") {
-            prefs.dns = Config.DNS_CHOICES[(Config.DNS_CHOICES.indexOf(prefs.dns) + 1) % Config.DNS_CHOICES.size]
+        toggle("Block ads (AdGuard's list)", prefs.blockAds) { prefs.blockAds = it; changed() }
+        button("DNS: ${Config.DNS_CHOICES[prefs.dns]}") {
+            val all = Config.DNS_CHOICES.keys.toList()
+            prefs.dns = all[(all.indexOf(prefs.dns) + 1) % all.size]
             changed()
         }
+        toggle("Reach your home network directly", prefs.homeDirect) { prefs.homeDirect = it; changed() }
+        toggle("Connect again after a restart", prefs.onBoot) { prefs.onBoot = it }
+        val skips = prefs.skipped.size
+        button(if (skips == 0) "Apps that skip the VPN: none" else "Apps that skip the VPN: $skips") { pickApps() }
         text("For no leaks when the VPN stops: open Android's VPN settings, tap the gear beside Underpass, and turn on Always-on VPN and Block connections without VPN.", 13f)
         button("Android's VPN settings") { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
         val found = update

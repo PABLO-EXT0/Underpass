@@ -9,6 +9,9 @@ A VPN app for your own server. Android first.
 - Blocks ads and trackers by domain with AdGuard's DNS filter. It cannot remove
   ads that come from the same domain as the video, such as YouTube's.
 - Servers are stored encrypted and are left out of backups.
+- Tests each server's speed, and shows live traffic while connected.
+- Choose the DNS, let single apps skip the VPN, and connect again after a restart.
+- A server with a self-made certificate is trusted only after you say so, by its key.
 - Updates itself from this repository's releases.
 
 ## Limits

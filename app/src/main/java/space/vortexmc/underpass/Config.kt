@@ -3,14 +3,18 @@ package space.vortexmc.underpass
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Options(val blockAds: Boolean = true, val dns: String = "1.1.1.1")
+data class Options(val blockAds: Boolean = true, val dns: String = "1.1.1.1", val homeDirect: Boolean = true)
 
 /**
  * The engine's settings for one server. The defaults follow the owner's Karing setup:
  * plain UDP DNS on Cloudflare, IPv6 off, and rule mode (home network addresses stay local).
  */
 object Config {
-    val DNS_CHOICES = listOf("1.1.1.1", "1.0.0.1")
+    /** Address to name. The first two are the owner's Karing choice. */
+    val DNS_CHOICES = linkedMapOf(
+        "1.1.1.1" to "Cloudflare", "1.0.0.1" to "Cloudflare, second", "8.8.8.8" to "Google",
+        "94.140.14.14" to "AdGuard, blocks ads too",
+    )
 
     /** [proxyPort] makes a local proxy instead of a VPN, for testing on a computer. */
     fun build(link: Link, options: Options, adblock: String?, proxyPort: Int? = null, pin: String = ""): String {
@@ -21,7 +25,7 @@ object Config {
             .put(obj("action" to "sniff"))
             .put(obj("protocol" to "dns", "action" to "hijack-dns"))
         if (ads) rules.put(obj("rule_set" to list("adblock"), "action" to "reject"))
-        rules.put(obj("ip_is_private" to true, "outbound" to "direct"))
+        if (options.homeDirect) rules.put(obj("ip_is_private" to true, "outbound" to "direct"))
         val route = obj("rules" to rules, "final" to "proxy", "auto_detect_interface" to true, "default_domain_resolver" to "direct-dns")
         if (ads) route.put("rule_set", list(obj("type" to "local", "tag" to "adblock", "format" to "binary", "path" to adblock)))
         val inbound = if (proxyPort != null) {
