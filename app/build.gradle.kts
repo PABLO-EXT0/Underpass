@@ -7,8 +7,8 @@ android {
         applicationId = "space.vortexmc.underpass"
         minSdk = 33
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.6.0"
+        versionCode = 8
+        versionName = "0.7.0"
         // -Pabi=x86_64 builds for an emulator. Releases are for phones.
         ndk { abiFilters += (project.findProperty("abi") as String?) ?: "arm64-v8a" }
     }
