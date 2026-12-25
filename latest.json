@@ -1,0 +1,14 @@
+{
+  "version": "0.1.0",
+  "versionCode": 1,
+  "notes": "- fix: pin self-made certificates after asking, and close the leaks found in review\n- fix: use the repository's own capitalisation\n- chore: release workflow, updater key and docs\n- feat: Android VPN app on sing-box with encrypted VLESS profiles, ad blocking and self-update\n- Initial commit",
+  "pub_date": "2026-12-25T00:34:15Z",
+  "certSha256": "c2c31d96e1a6df19a58a2f07fa6a1c318102c1c4f0dd97c963acf905b68d1f76",
+  "platforms": {
+    "android-aarch64": {
+      "url": "https://github.com/PABLO-EXT0/Underpass/releases/download/v0.1.0/Underpass-0.1.0-android.apk",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRS0Y2MTJmOCsrOXFNa3NoVnVub2RWbGk1TFhxem5zam5uc0JZNE8wSVlQMDlxRE1mdm14VWx4aXdaM1FEd2hMeTkvTDJPb21XSDhSakkxS0NnSW8xQ1dQaStENHdYdFE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTU4ODU1CWZpbGU6VW5kZXJwYXNzLTAuMS4wLWFuZHJvaWQuYXBrCXZlcnNpb246MC4xLjAKS3dNdlhUcXZkUVJqY3hMbndOaWJLbUkxcnRIbFhEb1p2OVVUVDNkM082b1g1ZXFOUTE4Z25NK1drY0xPWUN4eDRMdjM3ZzBSZmdRV2lBRHdaSFRtRGc9PQo=",
+      "sha256": "0f5163ea1ac056b3dd7788f260f10c1bb1132673eaa8b0e08fd19997d515fa9b"
+    }
+  }
+}
