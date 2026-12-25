@@ -1,0 +1,72 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+const testID = "00000000-1111-2222-3333-444444444444"
+
+func TestParseLink(t *testing.T) {
+	l, err := ParseLink("  vless://" + testID + "@vpn.example.com:443?type=tcp&security=tls&sni=a.example.org&alpn=h2%2Chttp%2F1.1&fp=ios#My%20server 🚇")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Name != "My server 🚇" || l.Host != "vpn.example.com" || l.Port != 443 || l.SNI != "a.example.org" ||
+		strings.Join(l.ALPN, ",") != "h2,http/1.1" || l.Fingerprint != "ios" || !l.certApplies() {
+		t.Fatalf("read wrong: %+v", l)
+	}
+	if v6, err := ParseLink("vless://" + testID + "@[2001:db8::1]:8443"); err != nil || v6.Host != "2001:db8::1" || v6.Security != "none" {
+		t.Fatalf("IPv6: %v", err)
+	}
+	for _, bad := range []string{
+		"", "https://example.com", "vless://nobody@example.com:443", "vless://" + testID + "@example.com",
+		"vless://" + testID + "@example.com:70000", "vless://" + testID + "@exa mple.com:443",
+		"vless://" + testID + "@example.com:443?type=quic", "vless://" + testID + "@example.com:443?security=reality",
+		"vless://" + testID + "@example.com:443?flow=nope", "vless://" + testID + "@example.com:443?" + strings.Repeat("a", 4096),
+	} {
+		if _, err := ParseLink(bad); err == nil {
+			t.Errorf("accepted %.60q", bad)
+		}
+	}
+}
+
+// Every kind of link must make settings the engine accepts, with the parts built in.
+func TestEngineTakesTheSettings(t *testing.T) {
+	for _, query := range []string{
+		"security=none", "security=tls&fp=chrome&alpn=h2", "security=tls&allowInsecure=1",
+		"security=reality&pbk=jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0&sid=ab&flow=xtls-rprx-vision",
+		"type=ws&path=%2Fa&host=b.example.com", "type=grpc&serviceName=x&security=tls",
+		"type=httpupgrade&path=%2Fa", "type=http&host=a.example.com%2Cb.example.com&security=tls",
+	} {
+		l, err := ParseLink("vless://" + testID + "@127.0.0.1:443?" + query)
+		if err != nil {
+			t.Fatal(query, err)
+		}
+		// As a local proxy, which needs no root.
+		engine, cancel, err := startEngine(buildConfig(l, Options{BlockAds: true, DNS: "8.8.8.8", HomeDirect: true}, "", "", 23456, true))
+		if err != nil {
+			t.Fatal(query, err)
+		}
+		engine.Close()
+		cancel()
+	}
+}
+
+func TestUnknownDNSIsNotUsed(t *testing.T) {
+	l, _ := ParseLink("vless://" + testID + "@vpn.example.com:443")
+	if c := buildConfig(l, Options{DNS: "6.6.6.6"}, "", "", 0, false); strings.Contains(c, "6.6.6.6") {
+		t.Fatal("took a DNS server that isn't offered")
+	}
+}
+
+func TestKillSwitch(t *testing.T) {
+	away := guardRules(false, false)
+	if strings.Contains(away, "192.168.0.0/16") || strings.Contains(away, "tailscale") {
+		t.Fatal("lets the home network or Tailscale through when not asked to")
+	}
+	home := guardRules(true, true)
+	if strings.Index(home, "th dport 53 reject") > strings.Index(home, "192.168.0.0/16") {
+		t.Fatal("names could be asked from the router")
+	}
+}

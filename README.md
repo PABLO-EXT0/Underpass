@@ -1,6 +1,6 @@
 # Underpass
 
-A VPN app for your own server. Android first.
+A VPN app for your own server, for Android and Linux.
 
 - Sends every app's traffic through your VLESS server (TCP, WebSocket, gRPC,
   HTTPUpgrade or HTTP; with TLS or Reality).
@@ -14,9 +14,15 @@ A VPN app for your own server. Android first.
 - A server with a self-made certificate is trusted only after you say so, by its key.
 - Updates itself from this repository's releases.
 
+## Linux
+
+Download the AppImage from the newest release. The first start asks for your
+password once, to install the helper that runs the VPN. Closing the window
+disconnects. See [docs/LINUX.md](docs/LINUX.md).
+
 ## Limits
 
-- Phone only for now. Linux and Windows are planned.
+- Android and Linux. Windows is planned.
 - IPv6 is blocked while connected, not tunnelled.
 - Android does not send hotspot devices through a phone's VPN.
 - Android's "Private DNS" setting skips the DNS part of ad blocking.

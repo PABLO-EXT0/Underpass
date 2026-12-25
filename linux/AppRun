@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Prefers the computer's own WebKitGTK and Wayland libraries when every one the
+# app needs is there: the bundled, older ones can leave the window blank on new
+# NVIDIA drivers (seen with Orbit). Otherwise the bundled ones are used.
+set -e
+this_dir="$(readlink -f "$(dirname "$0")")"
+export APPDIR="${APPDIR:-$this_dir}"
+if [ -z "${UNDERPASS_USE_BUNDLED_LIBS:-}" ] && command -v ldd >/dev/null 2>&1; then
+  if ! ldd "$this_dir/usr/bin/underpass" 2>/dev/null | grep -q "not found"; then
+    exec "$this_dir/usr/bin/underpass" "$@"
+  fi
+fi
+export LD_LIBRARY_PATH="$this_dir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+source "$this_dir/apprun-hooks/linuxdeploy-plugin-gtk.sh"
+exec "$this_dir/AppRun.wrapped" "$@"

@@ -1,6 +1,7 @@
 name: Release
 
-# A push to main with a higher version in app/build.gradle.kts publishes it.
+# A push to main with a higher version in app/build.gradle.kts publishes it,
+# for Android and Linux together.
 # Only the `publish` job (environment `release`, main only) sees the signing
 # secrets and the deploy key, the one thing that may write the `feed` branch.
 # See docs/RELEASE.md.
@@ -79,8 +80,56 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  build-linux:
+    # The oldest runner still offered, so the AppImage starts on older systems too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: 1.27.5
+          cache: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+
+      - name: Install the build and test parts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libfuse2 file nftables iproute2 openssl
+
+      - name: Test the helper, also against a made-up server in network namespaces
+        run: |
+          set -euo pipefail
+          (cd linux/helper && go test -tags with_gvisor,with_utls ./...)
+          linux/build.sh > "$RUNNER_TEMP/build.log" 2>&1 || { tail -50 "$RUNNER_TEMP/build.log"; exit 1; }
+          GOBIN="$RUNNER_TEMP/bin" CGO_ENABLED=0 go install -tags with_utls github.com/sagernet/sing-box/cmd/sing-box@v1.14.11
+          sudo python3 -I linux/tests/netns.py linux/app/src-tauri/resources/underpass-helper "$RUNNER_TEMP/bin/sing-box"
+
+      - name: Test the app and build the unsigned AppImage
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^ *versionName = "\([0-9.]*\)"$/\1/p' app/build.gradle.kts)
+          test -n "$VERSION"
+          cargo test --locked --manifest-path linux/app/src-tauri/Cargo.toml
+          linux/package.sh "$VERSION" "dist/Underpass-${VERSION}-linux-x86_64.AppImage"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux
+          path: dist/*.AppImage
+          if-no-files-found: error
+
   publish:
-    needs: build
+    needs: [build, build-linux]
     if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'PABLO-EXT0/Underpass' }}
     runs-on: ubuntu-latest
     environment: release
@@ -138,6 +187,12 @@ jobs:
           name: unsigned
           path: dist
 
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: env.NEW == 'true'
+        with:
+          name: linux
+          path: dist-linux
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: env.NEW == 'true'
         with:
@@ -183,7 +238,7 @@ jobs:
           echo "CERT_SHA256=$CERT" >> "$GITHUB_ENV"
           printf 'APK signing certificate, SHA-256:\n\n    %s\n' "$CERT" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Sign the download for the feed
+      - name: Sign the downloads for the feed
         if: env.NEW == 'true'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -192,8 +247,12 @@ jobs:
           set -euo pipefail
           test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "Missing TAURI_SIGNING_PRIVATE_KEY" >&2; exit 1; }
           APK="release-files/Underpass-${VERSION}-android.apk"
-          .github/signer/node_modules/.bin/tauri signer sign --app-version "$VERSION" "$APK" > /dev/null
-          node .github/scripts/verify-signature.mjs release/updater.pub "$APK"
+          APPIMAGE="release-files/Underpass-${VERSION}-linux-x86_64.AppImage"
+          cp "dist-linux/Underpass-${VERSION}-linux-x86_64.AppImage" "$APPIMAGE"
+          for FILE in "$APK" "$APPIMAGE"; do
+            .github/signer/node_modules/.bin/tauri signer sign --app-version "$VERSION" "$FILE" > /dev/null
+            node .github/scripts/verify-signature.mjs release/updater.pub "$FILE"
+          done
 
       - name: Publish the release
         if: env.NEW == 'true'
@@ -205,8 +264,9 @@ jobs:
           APK="release-files/Underpass-${VERSION}-android.apk"
           NOTES=$(cat dist/notes.txt)
           export NOTES
-          node .github/scripts/make-feed.mjs "$APK" "$RUNNER_TEMP/latest.json"
-          (cd release-files && sha256sum "Underpass-${VERSION}-android.apk" > "Underpass-${VERSION}-android.apk.sha256")
+          APPIMAGE="release-files/Underpass-${VERSION}-linux-x86_64.AppImage"
+          node .github/scripts/make-feed.mjs "$APK" "$APPIMAGE" "$RUNNER_TEMP/latest.json"
+          (cd release-files && for FILE in *.apk *.AppImage; do sha256sum "$FILE" > "$FILE.sha256"; done)
           # An old commit must not be released.
           .github/scripts/check-main-head.sh
           gh release create "v${VERSION}" release-files/* --repo "$REPO" --target "$GITHUB_SHA" \
