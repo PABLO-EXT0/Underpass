@@ -55,11 +55,28 @@ pub struct Prefs {
     /// Websites and addresses, and programs by name, that go around the VPN.
     pub sites: Vec<String>,
     pub programs: Vec<String>,
+    /// The car picked in the garage, and the days driven protected that open more of them.
+    pub car: String,
+    pub days: u32,
+    /// The last day that was counted, in days since 1970.
+    pub day: u64,
+}
+
+impl Prefs {
+    /// Counts `today` once. True when it was new.
+    pub fn drove(&mut self, today: u64) -> bool {
+        if self.day == today {
+            return false;
+        }
+        self.day = today;
+        self.days = self.days.saturating_add(1);
+        true
+    }
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { ads: true, dns: "1.1.1.1".into(), home: true, on_start: true, wanted: false, sites: Vec::new(), programs: Vec::new() }
+        Self { ads: true, dns: "1.1.1.1".into(), home: true, on_start: true, wanted: false, sites: Vec::new(), programs: Vec::new(), car: "hatch".into(), days: 0, day: 0 }
     }
 }
 
@@ -105,4 +122,18 @@ pub fn save(dir: &Path, line: &mut Line, servers: &Servers) -> Result<(), String
     let answer = checked(line.ask(&json!({"op": "seal", "data": B64.encode(plain)}))?)?;
     let sealed = B64.decode(answer["data"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
     write(&dir.join("profiles.bin"), &sealed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Prefs;
+
+    #[test]
+    fn a_day_counts_once() {
+        let mut prefs = Prefs::default();
+        assert!(prefs.drove(20_000));
+        assert!(!prefs.drove(20_000));
+        assert!(prefs.drove(20_001));
+        assert_eq!(prefs.days, 2);
+    }
 }

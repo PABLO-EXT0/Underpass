@@ -9,65 +9,78 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-m="off">
-<canvas id="scene" aria-label="Toy cars driving past cameras, or down through an underpass"></canvas>
+<canvas id="scene" aria-label="A toy road: cars drive past cameras, or down a spiral to your server"></canvas>
 <div id="hud">
   <header id="top">
-    <div id="state" role="status"><h1>Underpass</h1><p></p></div>
-    <div id="paused" class="banner" hidden><span></span><button type="button">Resume them</button></div>
-    <div id="notices" class="banner" hidden><span>Notifications are off, so Android may stop Underpass.</span><button type="button">Allow</button></div>
+    <div id="sign" role="status"><i></i><i></i><div class="face"><h1>Underpass</h1><p></p></div></div>
+    <div id="paused" class="banner" hidden><span></span><button type="button" class="key">Resume them</button></div>
+    <div id="notices" class="banner" hidden><span>Notifications are off, so Android may stop Underpass.</span><button type="button" class="key">Allow</button></div>
   </header>
   <section id="bottom">
-    <div id="setup" hidden><p></p><button type="button" class="b1"></button></div>
+    <div id="setup" hidden><p></p><button type="button" class="key go"></button></div>
     <div id="main">
-      <dl id="nums"><div><dt>Down</dt><dd id="nd"></dd></div><div><dt>Up</dt><dd id="nu"></dd></div><div><dt>Total</dt><dd id="nt"></dd></div><div><dt>Time</dt><dd id="ntime"></dd></div></dl>
-      <button type="button" id="srv"><span><small></small><b></b></span><em></em></button>
-      <label id="ads"><span><b>Block ads</b><small></small></span><input type="checkbox" role="switch"></label>
-      <div id="act">
-        <button type="button" id="exc"></button>
-        <button type="button" id="go"></button>
-        <button type="button" id="more" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><i hidden></i></button>
+      <div id="dash" aria-label="This trip">
+        <svg id="gauge" viewBox="0 0 100 60" aria-hidden="true"><path class="arc" d="M12 54A38 38 0 0 1 88 54"/><path class="fill" d="M12 54A38 38 0 0 1 88 54" pathLength="100"/><path class="needle" d="M50 54V24"/><circle cx="50" cy="54" r="5"/></svg>
+        <dl><div><dt>Down</dt><dd id="nd"></dd></div><div><dt>Up</dt><dd id="nu"></dd></div></dl>
+        <dl class="drums"><div><dt>Trip</dt><dd id="nt"></dd></div><div><dt>Time</dt><dd id="ntime"></dd></div></dl>
+      </div>
+      <div class="row">
+        <button type="button" id="srv" class="key plate"><span><small>Server</small><b></b></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V12a4 4 0 0 1 4-4h8M15 4l4 4-4 4"/></svg></button>
+        <label id="ads" class="key"><b>Block ads</b><input type="checkbox" role="switch"></label>
+      </div>
+      <button type="button" id="go" class="key"><span class="lane"></span><b>Connect</b><span class="hole"></span><span class="run"><span id="mycar"></span></span></button>
+      <div class="row three">
+        <button type="button" class="key" data-open="exceptions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 14c0-5 12-2 12-8M14.5 8.5 18 5l3 3.5"/></svg><span id="exc">Exceptions</span></button>
+        <button type="button" class="key" data-open="garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V9l9-5 9 5v11M7 20v-7h10v7M7 16.5h10"/></svg>Garage</button>
+        <button type="button" class="key" id="more" data-open="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>Settings<i hidden></i></button>
       </div>
     </div>
   </section>
 </div>
-<dialog id="servers" aria-labelledby="h-servers"><h2 id="h-servers" tabindex="-1" autofocus>Servers</h2>
+
+<dialog id="servers" class="sheet green" aria-labelledby="h1s"><div class="veil"></div><div class="body"><header><h2 id="h1s" tabindex="-1" autofocus>Servers</h2></header><div class="scroll">
   <p id="broken" class="bad" hidden></p><p id="none" hidden>Copy a vless:// link to add your server.</p>
-  <ul id="list"></ul>
-  <button type="button" id="test" class="b2">Test speed</button>
-  <h3 id="another"></h3>
-  <button type="button" id="paste" class="b2">Paste link</button>
-  <button type="button" id="scan" class="b2">Scan QR code</button>
-  <form id="addf" class="addf"><input id="link" type="password" placeholder="Paste a vless:// link" aria-label="Server link" autocomplete="off"><button class="b2">Add</button></form>
-  <button type="button" class="b3" data-x>Close</button></dialog>
-<dialog id="settings" aria-labelledby="h-settings"><h2 id="h-settings" tabindex="-1" autofocus>Settings</h2>
-  <label>Block ads (AdGuard's list)<input type="checkbox" role="switch" data-k="ads"></label>
-  <label>DNS<select data-k="dns"></select></label>
-  <div id="own" hidden>
-    <p id="ownstate" class="quiet"></p>
-    <form id="ownf" class="addf"><input id="owna" type="password" placeholder="Your DNS address" aria-label="Your DNS address" autocomplete="off"><button class="b2">Check and use</button></form>
-    <p class="quiet">A name such as abc123.d.adguard-dns.com, an https://, tls:// or quic:// address, or an IP. It may block ads by itself, also with Block ads off. On a phone, Android's Private DNS wins over this.</p>
-  </div>
-  <label>Reach your home network directly<input type="checkbox" role="switch" data-k="home"></label>
-  <label><span id="onstart"></span><input type="checkbox" role="switch" data-k="onStart"></label>
-  <p id="note" class="quiet"></p>
-  <button type="button" id="vpn" class="b2">Android's VPN settings</button>
-  <button type="button" id="upd" class="b2"></button>
-  <p id="version" class="quiet"></p>
-  <button type="button" class="b3" data-x>Close</button></dialog>
-<dialog id="exceptions" aria-labelledby="h-exc"><h2 id="h-exc" tabindex="-1" autofocus>Exceptions</h2>
-  <p>These go straight through your router, not through your server.</p>
+  <div id="exits"><svg id="trunk" aria-hidden="true"></svg><ul></ul><span id="token" aria-hidden="true"></span></div>
+  <div class="row"><button type="button" class="key" id="test">Test speed</button><button type="button" class="key" id="addsrv">Add a server</button></div>
+  <form id="addf"><input id="link" type="password" placeholder="Paste a vless:// link" aria-label="Server link" autocomplete="off"><button class="key go">Add</button></form>
+</div></div></dialog>
+
+<dialog id="exceptions" class="sheet brown" aria-labelledby="h2s"><div class="veil"></div><div class="body"><header><h2 id="h2s" tabindex="-1" autofocus>Exceptions</h2></header><div class="scroll">
   <p id="lockdown" class="bad" hidden>"Block connections without VPN" is on in Android, so excepted apps and Boxcar can't connect at all. Turn it off to use them.</p>
-  <p id="boxcar" class="quiet" hidden>Boxcar always goes straight to your other device, so sending files works while you're connected.</p>
-  <h3>Apps</h3>
-  <button type="button" id="apps" class="b2"></button>
-  <ul id="progs" class="chips"></ul>
-  <form id="progf" class="addf"><input id="prog" list="running" placeholder="A program's name" aria-label="Program name" autocomplete="off" autocapitalize="off"><datalist id="running"></datalist><button class="b2">Add</button></form>
-  <h3>Websites and addresses</h3>
-  <ul id="sites" class="chips"></ul>
-  <form id="sitef" class="addf"><input id="site" placeholder="example.com or an IP" aria-label="Website or address" autocomplete="off" autocapitalize="off" inputmode="url"><button class="b2">Add</button></form>
-  <button type="button" class="b3" data-x>Close</button></dialog>
-<dialog id="ask" aria-labelledby="h-ask"><h2 id="h-ask" tabindex="-1" autofocus></h2><p></p><input id="answer" maxlength="60" aria-label="Name" autocomplete="off" hidden><div class="choices"></div></dialog>
-<div id="toast" role="status" hidden></div>
+  <p id="how"></p>
+  <input type="search" id="find" aria-label="Search" autocomplete="off" autocapitalize="off">
+  <h3>Straight out, not through your server</h3>
+  <div id="open" class="zone"></div>
+  <h3>Down the underpass</h3>
+  <div id="under" class="zone"></div>
+  <form id="progf"><input id="prog" placeholder="A program's name" aria-label="Program name" autocomplete="off" autocapitalize="off"><button class="key go">Add</button></form>
+  <h3>Websites that go straight out</h3>
+  <ul id="plates"></ul>
+  <form id="sitef"><input id="site" placeholder="example.com or an IP" aria-label="Website or address" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"><button class="key go">Add</button></form>
+</div></div></dialog>
+
+<dialog id="garage" class="sheet amber" aria-labelledby="h3s"><div class="veil"></div><div class="body"><header><h2 id="h3s" tabindex="-1" autofocus>Garage</h2></header><div class="scroll">
+  <p id="days"></p><div id="bays"></div>
+</div></div></dialog>
+
+<dialog id="settings" class="sheet slate" aria-labelledby="h4s"><div class="veil"></div><div class="body"><header><h2 id="h4s" tabindex="-1" autofocus>Settings</h2></header><div class="scroll">
+  <button type="button" id="dns" class="line" aria-haspopup="dialog"><span><b>DNS</b><small>Looks up website names</small></span><em></em></button>
+  <div id="own" hidden>
+    <form id="ownf"><input id="owna" type="password" placeholder="Your DNS address" aria-label="Your DNS address" autocomplete="off"><button class="key go">Check</button></form>
+    <p id="ownstate" class="note"></p>
+    <p class="note">A name such as abc123.d.adguard-dns.com, an https://, tls:// or quic:// address, or an IP. It may block ads by itself, also with Block ads off. On a phone, Android's Private DNS wins over this.</p>
+  </div>
+  <label class="line"><span><b>Reach your home network</b><small>Printers and TVs keep working</small></span><input type="checkbox" role="switch" data-k="home"></label>
+  <label class="line"><span><b id="onstart"></b></span><input type="checkbox" role="switch" data-k="onStart"></label>
+  <p id="note" class="note"></p>
+  <button type="button" id="vpn" class="key wide">Android's VPN settings</button>
+  <button type="button" id="upd" class="key wide">Check for updates</button>
+  <p id="version"></p>
+</div></div></dialog>
+
+<dialog id="post" aria-label="Choose"><div class="veil"></div><div class="pole"></div><div class="arms"></div></dialog>
+<dialog id="ask" aria-labelledby="h5s"><div class="veil"></div><div class="hang"><h2 id="h5s" tabindex="-1" autofocus></h2><p></p><input id="answer" maxlength="60" aria-label="Name" autocomplete="off" hidden><div class="choices"></div></div></dialog>
+<div id="led" role="status" hidden></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

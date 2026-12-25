@@ -25,6 +25,10 @@ export function start(ui) {
       broken: view.broken || "",
       prefs: { ads: view.prefs.ads, dns: view.prefs.dns, home: view.prefs.home, onStart: view.prefs.on_start },
       skipped: 0,
+      chosen: [],
+      boxcar: false,
+      car: view.prefs.car || "hatch",
+      days: view.prefs.days || 0,
       sites: view.prefs.sites || [],
       programs: view.prefs.programs || [],
       own: view.own || "",
@@ -100,6 +104,11 @@ export function start(ui) {
     }),
     set: ({ key, value }) => {
       if (busy) return draw(); // Puts the switch back.
+      // Only the look: nothing reconnects.
+      if (key === "car") {
+        view.prefs.car = value;
+        return invoke("car", { name: value }).then(refresh, (e) => ui.toast(String(e)));
+      }
       const prefs = { ...view.prefs, [key === "onStart" ? "on_start" : key]: value };
       view.prefs = prefs;
       act(key === "onStart" ? "Saving" : "Applying", async () => {
