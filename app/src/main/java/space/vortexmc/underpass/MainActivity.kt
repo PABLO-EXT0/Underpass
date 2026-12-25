@@ -30,6 +30,9 @@ class MainActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var column: LinearLayout
     private val worker = Executors.newSingleThreadExecutor()
+    private val certificates = Executors.newSingleThreadExecutor()
+    /** Raised by each new Connect or Disconnect, so an older check doesn't act. */
+    private var asked = 0
     private var update: Update? = null
 
     override fun onCreate(saved: Bundle?) {
@@ -79,7 +82,7 @@ class MainActivity : Activity() {
             else -> Color.rgb(215, 218, 224)
         })
         text(detail)
-        button(if (on) "Disconnect" else "Connect") { if (on) Vpn.disconnect(this) else connect() }
+        button(if (on) "Disconnect" else "Connect") { if (on) disconnect() else connect() }
             .apply { textSize = 20f; minHeight = dp(64) }
 
         text("Servers", 20f, Color.WHITE)
@@ -129,25 +132,42 @@ class MainActivity : Activity() {
         draw()
     }
 
+    private fun disconnect() {
+        asked++
+        Vpn.disconnect(this)
+    }
+
     /** Connects, after asking about a certificate that phones don't trust, the first time. */
     private fun start() {
+        val mine = ++asked
         val profile = store.active ?: return
         val link = runCatching { Link.parse(profile.link) }.getOrNull()
-        if (link == null || profile.pin.isNotEmpty() || !Cert.applies(link)) return Vpn.connect(this).let {}
-        worker.execute {
+        if (link == null || profile.pin.isNotEmpty() || !Cert.applies(link)) {
+            Vpn.connect(this)
+            return
+        }
+        val app = applicationContext
+        certificates.execute {
             // No answer means no question: the VPN starts and says that the server isn't answering.
-            val seen = Cert.inspect(link)
+            val seen = Vpn.look(app, link)
             runOnUiThread {
-                if (isFinishing || store.activeId != profile.id) return@runOnUiThread
+                if (isFinishing || isDestroyed || mine != asked || store.activeId != profile.id) return@runOnUiThread
                 if (seen == null || seen.trusted) Vpn.connect(this)
                 else AlertDialog.Builder(this).setTitle("Trust this server?")
                     .setMessage("The certificate of ${link.name} is self-made or unusual. That is normal for a server you set up yourself.\n\n" +
-                        "If it is yours, Underpass remembers its key and stops if the key ever changes.")
+                        "If it is yours, Underpass remembers its key and stops if the key ever changes.\n\nKey: ${seen.pin.take(16)}")
                     .setPositiveButton("Trust") { _, _ -> store.trust(profile.id, seen.pin); Vpn.connect(this) }
-                    .setNegativeButton("Don't connect") { _, _ -> Vpn.disconnect(this) }
+                    // A running connection stays as it was.
+                    .setNegativeButton("Don't connect") { _, _ -> keep() }
+                    .setOnCancelListener { keep() }
                     .show()
             }
         }
+    }
+
+    private fun keep() {
+        Vpn.running?.let { if (Status.state != Status.State.OFF) store.select(it) }
+        draw()
     }
 
     private fun add(link: String) {
@@ -168,10 +188,17 @@ class MainActivity : Activity() {
             .setPositiveButton("Remove") { _, _ ->
                 val wasActive = p.id == store.activeId
                 store.remove(p.id)
-                if (wasActive && Status.state != Status.State.OFF) Vpn.disconnect(this)
+                if (wasActive && Status.state != Status.State.OFF) disconnect()
                 draw()
             }
-            .setNegativeButton("Keep", null).show()
+            .setNegativeButton("Keep", null)
+            .apply {
+                if (p.pin.isNotEmpty()) setNeutralButton("Forget its key") { _, _ ->
+                    store.trust(p.id, "")
+                    if (p.id == store.activeId) changed()
+                }
+            }
+            .show()
     }
 
     private fun say(words: String) = Toast.makeText(this, words, Toast.LENGTH_LONG).show()

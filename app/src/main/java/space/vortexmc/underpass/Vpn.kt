@@ -8,6 +8,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
@@ -63,6 +66,11 @@ class Vpn : VpnService(), CommandServerHandler {
     private var tun: ParcelFileDescriptor? = null
     private var probe: java.util.concurrent.ScheduledFuture<*>? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         latest = startId
         val prefs = Prefs(this)
@@ -72,6 +80,7 @@ class Vpn : VpnService(), CommandServerHandler {
             return START_NOT_STICKY
         }
         // Also reached with no action of ours, when Android starts an always-on VPN.
+        prefs.wanted = true
         notice()
         val store = Store(this)
         val profile = store.active
@@ -97,7 +106,7 @@ class Vpn : VpnService(), CommandServerHandler {
             // The settings hold the server's secrets and are passed in memory, never written to a file.
             val adblock = if (options.blockAds) adblock() else null
             s.startOrReloadService(Config.build(link, options, adblock, pin = profile.pin), OverrideOptions())
-            Prefs(this).wanted = true
+            running = profile.id
             watch(link, profile.pin)
         } catch (e: Exception) {
             // The engine's words can hold the server's address, so they aren't shown or logged.
@@ -123,7 +132,7 @@ class Vpn : VpnService(), CommandServerHandler {
             var why = ""
             if (misses == 2 && Cert.applies(link)) {
                 // Asked outside the tunnel, which only reads the server's certificate.
-                val seen = Cert.inspect(link) { check(protect(it)) }
+                val seen = Cert.inspect(link, outside(this)) { check(protect(it)) }
                 if (seen != null && pin.isNotEmpty() && seen.pin != pin) {
                     why = "The server's key has changed. If you didn't change it, don't trust it. Traffic is held."
                 } else if (seen != null && pin.isEmpty() && !seen.trusted) {
@@ -194,6 +203,8 @@ class Vpn : VpnService(), CommandServerHandler {
     }
 
     override fun onDestroy() {
+        instance = null
+        running = null
         engine.execute { close() }
         engine.shutdown()
         checker.shutdownNow()
@@ -228,6 +239,31 @@ class Vpn : VpnService(), CommandServerHandler {
         private const val CHANNEL = "vpn"
         private const val PROBE = "http://cp.cloudflare.com/generate_204"
         private var ready = false
+        private var instance: Vpn? = null
+
+        /** The server that the engine is using. */
+        @Volatile var running: String? = null
+            private set
+
+        /** Looks at a server's certificate around the VPN, so nothing in between can swap it. Blocks. */
+        fun look(c: Context, link: Link): Cert.Seen? {
+            val vpn = instance
+            return Cert.inspect(link, outside(c)) { socket -> vpn?.let { check(it.protect(socket)) } }
+        }
+
+        /** The real Wi-Fi or mobile network. */
+        @Suppress("DEPRECATION")
+        private fun outside(c: Context): Network? {
+            val m = c.getSystemService(ConnectivityManager::class.java)
+            return m.allNetworks.mapNotNull { n -> m.getNetworkCapabilities(n)?.let { n to it } }
+                .filter { (_, can) ->
+                    can.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !can.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                }
+                .maxByOrNull { (_, can) ->
+                    (if (can.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 2 else 0) +
+                        (if (can.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) 0 else 1)
+                }?.first
+        }
 
         private fun openApp(c: Context) =
             PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
