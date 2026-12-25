@@ -6,3 +6,9 @@ app/src/main/assets/adblock.srs
 engine/work/
 *.jks
 link.txt
+linux/work/
+linux/app/src-tauri/resources/
+linux/app/src-tauri/target/
+linux/app/src-tauri/gen/
+linux/app/node_modules/
+__pycache__/
