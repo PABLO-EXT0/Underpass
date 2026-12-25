@@ -45,6 +45,13 @@ let view = null;
 let sample = null;
 let rates = [0, 0];
 
+/** Plays a CSS animation again from the start. */
+function replay(node, name) {
+  node.classList.remove(name);
+  void node.offsetWidth;
+  node.classList.add(name);
+}
+
 function measure(v) {
   if (v.seconds === null || v.rx === null) { sample = null; rates = [0, 0]; return; }
   const at = performance.now();
@@ -80,6 +87,7 @@ function render(v) {
   Object.assign(state, { mode, server, ads: v.prefs.ads, down: rates[0] / 1e6, up: rates[1] / 1e6 });
   if (moved) say("mode");
   if (renamed) say("pick");
+  if (moved) replay($("#state"), "swing");
   document.body.dataset.m = mode;
 
   const [headline, detail] = v.setup ? ["Underpass", "Set up once to begin."] : HEAD[v.state]?.(v) || ["No helper", "Restart Underpass."];
@@ -108,7 +116,9 @@ function render(v) {
     : v.prefs.dns === "own" ? "Underpass's list is off. Your own DNS may still block ads." : "Off. Traffic still goes through your server.");
   const count = v.servers.length;
   text($("#srv small"), count > 1 ? `Server, 1 of ${count}` : "Server");
-  text($("#srv b"), active?.name || "Add your server");
+  const named = active?.name || "Add your server";
+  if ($("#srv b").textContent && $("#srv b").textContent !== named) replay($("#srv b"), "arrive");
+  text($("#srv b"), named);
   text($("#srv em"), count > 1 ? "Switch" : count ? "Add more" : "Add");
   const excepted = v.sites.length + (v.platform === "android" ? v.skipped : v.programs.length);
   text($("#exc"), excepted ? `Exceptions ${excepted}` : "Exceptions");
