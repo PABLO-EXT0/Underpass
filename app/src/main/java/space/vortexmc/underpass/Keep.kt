@@ -15,8 +15,7 @@ import android.provider.Settings
 /** Keeping the VPN on while nobody is looking at it. */
 object Keep {
     private const val JOB = 1
-    /** The shortest that Android allows. */
-    private const val EVERY = 15 * 60_000L
+    private const val EVERY = 2 * 60_000L
 
     /** True when the VPN has to be started again: it was left on, nothing runs it, and Android still allows it. */
     fun lost(wanted: Boolean, running: Boolean, allowed: () -> Boolean, server: () -> Boolean) =
@@ -30,13 +29,17 @@ object Keep {
     }
 
     /**
-     * Looks every quarter of an hour, in case a phone's battery saver closed the app and
-     * Android didn't bring it back. It isn't kept over a restart of the phone: [Updated] does that.
+     * Looks every couple of minutes while the VPN is wanted, because Android doesn't reliably
+     * bring a VPN back after closing it. It isn't kept over a restart of the phone: [Updated] does that.
      */
     fun watch(c: Context) {
-        val jobs = c.getSystemService(JobScheduler::class.java)
-        if (jobs.getPendingJob(JOB) != null) return
-        jobs.schedule(JobInfo.Builder(JOB, ComponentName(c, Watchdog::class.java)).setPeriodic(EVERY).build())
+        if (c.getSystemService(JobScheduler::class.java).getPendingJob(JOB) == null) next(c)
+    }
+
+    /** One look at a time, each asking for the next: a repeating job can't be this frequent. */
+    fun next(c: Context) {
+        c.getSystemService(JobScheduler::class.java)
+            .schedule(JobInfo.Builder(JOB, ComponentName(c, Watchdog::class.java)).setMinimumLatency(EVERY).build())
     }
 
     fun forget(c: Context) = c.getSystemService(JobScheduler::class.java).cancel(JOB)
@@ -52,7 +55,9 @@ object Keep {
 class Watchdog : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         Keep.restore(this)
-        return false
+        jobFinished(params, false)
+        if (Prefs(this).wanted) Keep.next(this)
+        return true
     }
 
     override fun onStopJob(params: JobParameters) = false
