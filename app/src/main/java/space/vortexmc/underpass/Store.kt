@@ -150,5 +150,13 @@ class Prefs(context: Context) {
     var sites: Set<String>
         get() = p.getStringSet("sites", null)?.toSet() ?: emptySet()
         set(v) = p.edit().putStringSet("sites", v).apply()
+    /** The car picked in the garage, and the days driven protected that open more of them. */
+    var car: String get() = p.getString("car", null) ?: "hatch"; set(v) = p.edit().putString("car", v).apply()
+    val days: Int get() = p.getInt("days", 0)
+    /** Counts [today] (days since 1970) once. */
+    @Synchronized
+    fun drove(today: Long) {
+        if (p.getLong("day", -1) != today) p.edit().putLong("day", today).putInt("days", days + 1).apply()
+    }
     var looked: Long get() = p.getLong("looked", 0); set(v) = p.edit().putLong("looked", v).apply()
 }

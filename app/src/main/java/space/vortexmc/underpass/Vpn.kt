@@ -27,6 +27,7 @@ import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
+import java.time.LocalDate
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetAddress
@@ -234,7 +235,11 @@ class Vpn : VpnService(), CommandServerHandler {
                 }
             }
             if (mine != generation) return@scheduleWithFixedDelay
-            if (ok) Status.set(Status.State.ON)
+            if (ok) {
+                Status.set(Status.State.ON)
+                // Counted here, so a day connected with the window shut counts too.
+                Prefs(this).drove(LocalDate.now().toEpochDay())
+            }
             else if (misses == 2) Status.set(Status.State.NO_ANSWER, why)
         }, 1, 15, TimeUnit.SECONDS)
     }
