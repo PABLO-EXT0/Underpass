@@ -153,5 +153,13 @@ class Prefs(context: Context) {
     /** When Underpass last asked to be left out of battery saving. */
     var askedBattery: Long get() = p.getLong("askedBattery", 0); set(v) = p.edit().putLong("askedBattery", v).apply()
     var askedAlwaysOn: Boolean get() = p.getBoolean("askedAlwaysOn", false); set(v) = p.edit().putBoolean("askedAlwaysOn", v).apply()
+    /** The car picked in the garage, and the days driven protected that open more of them. */
+    var car: String get() = p.getString("car", null) ?: "hatch"; set(v) = p.edit().putString("car", v).apply()
+    val days: Int get() = p.getInt("days", 0)
+    /** Counts [today] (days since 1970) once. */
+    @Synchronized
+    fun drove(today: Long) {
+        if (p.getLong("day", -1) != today) p.edit().putLong("day", today).putInt("days", days + 1).apply()
+    }
     var looked: Long get() = p.getLong("looked", 0); set(v) = p.edit().putLong("looked", v).apply()
 }

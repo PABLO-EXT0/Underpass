@@ -85,7 +85,7 @@ async fn view(app: AppHandle) -> Result<Value, String> {
     work(move || {
         let version = app.package_info().version.to_string();
         let helper = helper::state(&resource(&app, "underpass-helper")?);
-        let prefs = store::load_prefs(&folder(&app)?);
+        let mut prefs = store::load_prefs(&folder(&app)?);
         if helper != "ok" {
             return Ok(json!({"helper": helper, "prefs": prefs, "version": version, "servers": []}));
         }
@@ -99,6 +99,13 @@ async fn view(app: AppHandle) -> Result<Value, String> {
             Err(e) => (Vec::new(), String::new(), String::new(), e),
         };
         let status = ask(&app, json!({"op": "status"})).unwrap_or_default();
+        // Closing the window disconnects, so a protected day is one that is seen here.
+        let today = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
+        if status["state"] == "on" && prefs.drove(today) {
+            set_prefs(&app, |p| {
+                p.drove(today);
+            })?;
+        }
         Ok(json!({"helper": helper, "prefs": prefs, "version": version, "servers": list,
                   "active": active, "own": own, "broken": broken, "status": status}))
     })
@@ -260,6 +267,12 @@ async fn settings(app: AppHandle, ads: bool, dns: String, home: bool, on_start: 
         })
     })
     .await
+}
+
+/// The car picked in the garage.
+#[tauri::command]
+async fn car(app: AppHandle, name: String) -> Result<(), String> {
+    work(move || set_prefs(&app, |p| p.car = name.chars().take(20).collect())).await
 }
 
 /// An empty name goes back to the one in the link.
@@ -437,7 +450,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             view, set_up, add_server, select_server, remove_server, trust, connect, disconnect, lost, settings, test_speed,
-            traffic, newer, update, rename_server, own_dns, add_site, remove_site, add_program, remove_program, running
+            traffic, newer, update, rename_server, own_dns, add_site, remove_site, add_program, remove_program, running,
+            car
         ])
         .run(tauri::generate_context!())
         .expect("the window could not open");

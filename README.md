@@ -11,6 +11,8 @@ A VPN app for your own server, for Android and Linux.
   come from the same domain as the video, such as YouTube's.
 - Servers are stored encrypted and are left out of backups.
 - Tests each server's speed, and shows live traffic while connected.
+- A toy road shows what is going on, dark and without sound. Days you drive
+  protected open more cars in the Garage.
 - Choose the DNS, or type your own (such as a private AdGuard DNS). It is checked
   through your server before it is used, and stored encrypted.
 - Exceptions: chosen apps (on Linux, programs), websites and addresses go straight

@@ -28,6 +28,7 @@ import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
+import java.time.LocalDate
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetAddress
@@ -231,7 +232,10 @@ class Vpn : VpnService(), CommandServerHandler {
         val power = getSystemService(PowerManager::class.java)
         probe = checker.scheduleWithFixedDelay({
             // Nobody can see a working connection with the screen off, so the radio is left to sleep.
-            if (misses == 0 && Status.state == Status.State.ON && !power.isInteractive) return@scheduleWithFixedDelay
+            if (misses == 0 && Status.state == Status.State.ON && !power.isInteractive) {
+                Prefs(this).drove(LocalDate.now().toEpochDay())
+                return@scheduleWithFixedDelay
+            }
             val ok = runCatching {
                 val c = URL(PROBE).openConnection() as HttpURLConnection
                 c.connectTimeout = 7000; c.readTimeout = 7000; c.useCaches = false
@@ -251,7 +255,11 @@ class Vpn : VpnService(), CommandServerHandler {
                 }
             }
             if (mine != generation) return@scheduleWithFixedDelay
-            if (ok) Status.set(Status.State.ON)
+            if (ok) {
+                Status.set(Status.State.ON)
+                // Counted here, so a day connected with the window shut counts too.
+                Prefs(this).drove(LocalDate.now().toEpochDay())
+            }
             else if (misses == 2) Status.set(Status.State.NO_ANSWER, why)
         }, 1, 15, TimeUnit.SECONDS)
     }

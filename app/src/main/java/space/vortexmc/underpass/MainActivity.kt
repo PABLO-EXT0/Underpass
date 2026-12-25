@@ -6,12 +6,16 @@ import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Base64
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.webkit.JavascriptInterface
@@ -28,6 +32,7 @@ import com.google.zxing.integration.android.IntentIntegrator
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
 /**
@@ -57,6 +62,8 @@ class MainActivity : Activity() {
     private var front = false
     /** One question about staying on for each time the app comes to the front. */
     private var helped = false
+    /** Exceptions were changed on an open sheet; the VPN restarts once, when it closes. */
+    private var moved = false
     /** Runs if the page hasn't started in time, since everything, updates too, is on it. */
     private val stuck = Runnable { blank() }
     private val tick = object : Runnable {
@@ -107,6 +114,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         Status.listener = null
         root.removeCallbacks(tick)
+        apply()
         web?.onPause()
         super.onStop()
     }
@@ -207,6 +215,9 @@ class MainActivity : Activity() {
             .put("broken", if (store.broken) "Your saved servers can't be read on this phone." else "")
             .put("prefs", JSONObject().put("ads", prefs.blockAds).put("dns", prefs.dns).put("home", prefs.homeDirect).put("onStart", prefs.onBoot))
             .put("skipped", prefs.skipped.size)
+            .put("chosen", JSONArray(prefs.skipped.sorted()))
+            .put("car", prefs.car)
+            .put("days", prefs.days)
             .put("sites", JSONArray(prefs.sites.sorted()))
             .put("lockdown", Vpn.lockdown())
             .put("boxcar", Boxcar.APP in Boxcar.around(emptySet(), Boxcar.signed(this)))
@@ -256,7 +267,10 @@ class MainActivity : Activity() {
         val profile = store.profiles.firstOrNull { it.id == arg.optString("id") }
         when (name) {
             "ready" -> { ready = true; root.removeCallbacks(stuck) }
-            "sheet" -> takeBack(arg.optBoolean("open"))
+            "sheet" -> {
+                takeBack(arg.optBoolean("open"))
+                if (!arg.optBoolean("open")) apply()
+            }
             "connect" -> connect()
             "disconnect" -> disconnect()
             "select" -> if (profile != null && profile.id != store.activeId) { store.select(profile.id); changed() }
@@ -271,7 +285,11 @@ class MainActivity : Activity() {
                 .setOrientationLocked(false).setPrompt("Point at the server's QR code").initiateScan()
             "test" -> test()
             "set" -> set(arg)
-            "apps" -> pickApps()
+            "skip" -> {
+                val app = arg.optString("id")
+                prefs.skipped = if (arg.optBoolean("on")) prefs.skipped + app else prefs.skipped - app
+                moved = true
+            }
             "rename" -> if (profile != null && !store.broken) {
                 store.rename(profile.id, arg.optString("name"))
                 // The connection stays; only the words change.
@@ -284,7 +302,7 @@ class MainActivity : Activity() {
             } catch (e: IllegalArgumentException) {
                 say(e.message ?: "That didn't work.")
             }
-            "programs" -> Unit
+            "programs" -> listApps()
             "removeSite" -> { prefs.sites = prefs.sites - arg.optString("site"); changed() }
             "notifications" -> startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             "vpnSettings" -> startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
@@ -296,6 +314,11 @@ class MainActivity : Activity() {
     }
 
     private fun set(arg: JSONObject) {
+        // Only the look: nothing reconnects.
+        if (arg.optString("key") == "car") {
+            prefs.car = arg.optString("value").take(20)
+            return
+        }
         when (arg.optString("key")) {
             "ads" -> prefs.blockAds = arg.optBoolean("value", true)
             "home" -> prefs.homeDirect = arg.optBoolean("value", true)
@@ -361,18 +384,42 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun pickApps() {
-        val launchers = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(launchers, 0)
-            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
-            .filter { it.first != packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
-        val chosen = prefs.skipped.toMutableSet()
-        AlertDialog.Builder(this).setTitle("Apps that go straight to your router")
-            .setMultiChoiceItems(apps.map { it.second }.toTypedArray(), BooleanArray(apps.size) { apps[it].first in chosen }) { _, i, on ->
-                if (on) chosen.add(apps[i].first) else chosen.remove(apps[i].first)
-            }
-            .setPositiveButton("Save") { _, _ -> if (chosen != prefs.skipped) { prefs.skipped = chosen; changed() } }
-            .setNegativeButton("Cancel", null).show()
+    /** Sends the page the apps that have an icon to tap, with their pictures. */
+    private fun listApps() {
+        val app = applicationContext
+        Thread {
+            val pm = app.packageManager
+            val launchers = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val list = JSONArray()
+            pm.queryIntentActivities(launchers, 0)
+                .map { it to it.loadLabel(pm).toString() }
+                .filter { it.first.activityInfo.packageName != app.packageName }
+                .distinctBy { it.first.activityInfo.packageName }
+                .sortedBy { it.second.lowercase() }
+                .forEach { (info, label) ->
+                    val entry = JSONObject().put("id", info.activityInfo.packageName).put("name", label)
+                    runCatching { entry.put("icon", picture(info.loadIcon(pm))) }
+                    list.put(entry)
+                }
+            runOnUiThread { if (!isDestroyed) web?.evaluateJavascript("window.underpass&&window.underpass.apps($list)", null) }
+        }.start()
+    }
+
+    private fun picture(icon: Drawable): String {
+        val bitmap = Bitmap.createBitmap(ICON, ICON, Bitmap.Config.ARGB_8888)
+        icon.setBounds(0, 0, ICON, ICON)
+        icon.draw(Canvas(bitmap))
+        val png = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, png)
+        bitmap.recycle()
+        return Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)
+    }
+
+    /** Restarts a running connection if exceptions were changed. */
+    private fun apply() {
+        if (!moved) return
+        moved = false
+        changed()
     }
 
     private fun connect() {
@@ -444,7 +491,12 @@ class MainActivity : Activity() {
         if (wasActive && Status.state != Status.State.OFF) disconnect()
     }
 
-    private fun say(words: String) = Toast.makeText(this, words, Toast.LENGTH_LONG).show()
+    /** On the page's message board when it can be seen, else as Android's own note. */
+    private fun say(words: String) {
+        val page = web
+        if (ready && page != null && hasWindowFocus()) page.evaluateJavascript("window.underpass&&window.underpass.toast(${JSONObject.quote(words)})", null)
+        else Toast.makeText(this, words, Toast.LENGTH_LONG).show()
+    }
 
     private fun look(tell: Boolean) {
         val app = applicationContext
@@ -479,6 +531,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val ASK_VPN = 1
+        const val ICON = 72
         /** A name that can't exist, for the page that is read from the APK. */
         const val HOST = "underpass.invalid"
         val BACKGROUND = Color.rgb(12, 19, 17)
