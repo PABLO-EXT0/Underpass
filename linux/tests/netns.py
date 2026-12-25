@@ -39,7 +39,9 @@ def check(name, ok, note=""):
 
 
 def link_ns(a, a_if, a_ip, b, b_if, b_ip):
-    sh(f"ip link add {a_if} netns {a} type veth peer name {b_if} netns {b}")
+    # Made under spare names and then moved: older iproute2 can't do both in one step.
+    sh("ip link add up-a type veth peer name up-b")
+    sh(f"ip link set up-a netns {a} name {a_if} && ip link set up-b netns {b} name {b_if}")
     for ns, dev, ip in ((a, a_if, a_ip), (b, b_if, b_ip)):
         sh(f"ip addr add {ip} dev {dev} && ip link set {dev} up", ns)
 
