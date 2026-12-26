@@ -55,6 +55,8 @@ pub struct Prefs {
     /// Websites and addresses, and programs by name, that go around the VPN.
     pub sites: Vec<String>,
     pub programs: Vec<String>,
+    /// Virtual machines go around the VPN.
+    pub vms: bool,
     /// The car picked in the garage, and the days driven protected that open more of them.
     pub car: String,
     pub days: u32,
@@ -76,7 +78,7 @@ impl Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { ads: true, dns: "1.1.1.1".into(), home: true, on_start: true, wanted: false, sites: Vec::new(), programs: Vec::new(), car: "hatch".into(), days: 0, day: 0 }
+        Self { ads: true, dns: "1.1.1.1".into(), home: true, on_start: true, wanted: false, sites: Vec::new(), programs: Vec::new(), vms: false, car: "hatch".into(), days: 0, day: 0 }
     }
 }
 

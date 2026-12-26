@@ -143,12 +143,13 @@ func (s *daemon) connect(c net.Conn, r Request) error {
 		adblock = ""
 	}
 	// The engine's words can hold the server's address, so they aren't passed on or logged.
+	r.Options.ownDnsmasq = ownDnsmasq()
 	engine, cancel, err := startEngine(buildConfig(l, r.Options, adblock, r.Pin, 0, exists("tailscale0")))
 	if err != nil {
 		return fail("Couldn't start. Check the server's link, then try again.")
 	}
 	s.engine, s.cancel = engine, cancel
-	if err := guardOn(r.HomeDirect); err != nil {
+	if err := guardOn(r.HomeDirect, r.VMs); err != nil {
 		return fail("Couldn't turn on the leak protection (nftables).")
 	}
 	if err := routesOn(); err != nil {
@@ -158,7 +159,7 @@ func (s *daemon) connect(c net.Conn, r Request) error {
 	ctx, stop := context.WithCancel(context.Background())
 	s.stopping = stop
 	go s.watch(ctx, l, r.Pin)
-	go s.keep(ctx, r.HomeDirect, exists("tailscale0"))
+	go s.keep(ctx, r.HomeDirect, r.VMs, exists("tailscale0"))
 	return nil
 }
 
@@ -222,7 +223,7 @@ func (s *daemon) watch(ctx context.Context, l Link, pin string) {
 
 // keep puts the kill switch and the routes back when something else removed them,
 // such as a firewall or network service that restarted.
-func (s *daemon) keep(ctx context.Context, home, tailnet bool) {
+func (s *daemon) keep(ctx context.Context, home, vms, tailnet bool) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -234,7 +235,7 @@ func (s *daemon) keep(ctx context.Context, home, tailnet bool) {
 			// Tailscale that started or stopped since needs other rules.
 			changed := exists("tailscale0") != tailnet
 			if changed || !guardIsOn() {
-				if guardOn(home) == nil {
+				if guardOn(home, vms) == nil {
 					tailnet = exists("tailscale0")
 				}
 			}

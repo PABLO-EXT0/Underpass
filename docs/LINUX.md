@@ -34,6 +34,22 @@ so it could send your traffic to a server of its own. It could not get root.
 - A restart of the computer clears all of it; nothing is written to the system's
   network settings.
 
+## Virtual machines
+
+The Virtual machines switch, under Exceptions, sends them straight out. Their
+settings and networks are not changed.
+
+- Machines on a libvirt or VMware network (`virbr*`, `vmnet*`): what arrives from
+  it is marked before routing and takes the computer's usual route.
+- Machines without one (QEMU user sessions, VirtualBox): matched by the program
+  that carries their traffic.
+- libvirt's `dnsmasq` looks names up directly too. Where the computer uses
+  systemd-resolved, or runs another dnsmasq, machines on a libvirt network have
+  their names looked up through the server.
+- The window lists running machines by name among the programs, from their
+  command lines, and asks the first time it finds one.
+- virt-manager itself is a Python program, so its own downloads use the server.
+
 ## Limits
 
 - IPv6 is blocked while connected.

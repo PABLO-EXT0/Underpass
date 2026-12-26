@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -124,7 +125,7 @@ func vpnWords(iface string) string {
 }
 
 // guardRules is the kill switch: what may leave this computer while Underpass is on.
-func guardRules(home, tailnet bool) string {
+func guardRules(home, tailnet, vms bool) string {
 	var b strings.Builder
 	// Replaced as one step, so there is never a moment without it.
 	b.WriteString("table inet " + guardTable + " {}\ndelete table inet " + guardTable + "\ntable inet " + guardTable + " {\n")
@@ -137,6 +138,10 @@ func guardRules(home, tailnet bool) string {
 		}
 		b.WriteString("  oifname \"" + tunName + "\" accept\n")
 		fmt.Fprintf(&b, "  meta mark %#x accept\n", engineMark)
+		// Answers on their way back into a virtual machine.
+		if vms && chain == "forward" {
+			b.WriteString("  oifname " + vmBridges + " accept\n")
+		}
 		if tailnet {
 			b.WriteString("  oifname \"tailscale0\" accept\n  meta mark & 0xff0000 == 0x80000 accept\n")
 		}
@@ -156,12 +161,37 @@ func guardRules(home, tailnet bool) string {
 		}
 		b.WriteString("  reject\n }\n")
 	}
+	// What virtual machines send gets the engine's mark before it is routed, so it
+	// never enters the tunnel. Matched by name, so a network started later counts too.
+	if vms {
+		fmt.Fprintf(&b, " chain machines {\n  type filter hook prerouting priority mangle; policy accept;\n  iifname %s meta mark set %#x\n }\n", vmBridges, engineMark)
+	}
 	b.WriteString("}\n")
 	return b.String()
 }
 
-func guardOn(home bool) error {
-	_, err := run(guardRules(home, exists("tailscale0")), "nft", "-f", "-")
+// vmBridges are the networks libvirt and VMware make for virtual machines.
+const vmBridges = `{ "virbr*", "vmnet*" }`
+
+// ownDnsmasq reports a dnsmasq that isn't one of libvirt's, such as the one
+// NetworkManager can run for the whole computer.
+func ownDnsmasq() bool {
+	dirs, _ := filepath.Glob("/proc/[0-9]*")
+	for _, dir := range dirs {
+		name, err := os.ReadFile(dir + "/comm")
+		if err != nil || strings.TrimSpace(string(name)) != "dnsmasq" {
+			continue
+		}
+		args, err := os.ReadFile(dir + "/cmdline")
+		if err != nil || !strings.Contains(string(args), "/libvirt/dnsmasq/") {
+			return true
+		}
+	}
+	return false
+}
+
+func guardOn(home, vms bool) error {
+	_, err := run(guardRules(home, exists("tailscale0"), vms), "nft", "-f", "-")
 	return err
 }
 

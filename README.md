@@ -17,6 +17,7 @@ A VPN app for your own server, for Android and Linux.
   through your server before it is used, and stored encrypted.
 - Exceptions: chosen apps (on Linux, programs), websites and addresses go straight
   through your router. Connect again after a restart.
+  On Linux, one switch sends virtual machines straight out.
 - A server with a self-made certificate is trusted only after you say so, by its key.
 - On Android, Boxcar always goes around the VPN, so it can send files to your other
   device while you're connected. This includes its update checks. Backseat does too,

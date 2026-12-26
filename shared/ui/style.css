@@ -147,3 +147,7 @@ input[type=search]:focus { border-color: var(--amber); outline: 0; }
 #version { text-align: center; font-size: 13px; margin: 12px 0 0; }
 #led { white-space: pre-line; overflow-wrap: anywhere; z-index: 8; }
 #led.stays { pointer-events: auto; user-select: text; -webkit-user-select: text; max-height: 50vh; overflow-y: auto; text-align: left; font-size: 14px; }
+/* a virtual machine is a screen on wheels, so it stands out among the programs */
+.app.vm i { background: #b9a7ff; box-shadow: 0 0 0 2px #e6deff, 0 0 14px #9d85ff99; animation: vm 2.2s ease-in-out infinite; } .app.vm i svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; } .app.vm small { font-size: 11px; color: #c9bcff; line-height: 1; max-width: 100%; }
+@keyframes vm { 50% { box-shadow: 0 0 0 2px #e6deff, 0 0 4px #9d85ff33; } }
+@media (prefers-reduced-motion: reduce) { .app.vm i { animation: none; } }
