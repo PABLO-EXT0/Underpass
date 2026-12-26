@@ -76,11 +76,11 @@ func TestSwitchingBlockingOffAlsoStopsAdGuardsDNSBlocking(t *testing.T) {
 }
 
 func TestKillSwitch(t *testing.T) {
-	away := guardRules(false, false)
+	away := guardRules(false, false, false)
 	if strings.Contains(away, "192.168.0.0/16") || strings.Contains(away, "tailscale") {
 		t.Fatal("lets the home network or Tailscale through when not asked to")
 	}
-	home := guardRules(true, true)
+	home := guardRules(true, true, false)
 	if strings.Index(home, "th dport 53 reject") > strings.Index(home, "192.168.0.0/16") {
 		t.Fatal("names could be asked from the router")
 	}
@@ -120,5 +120,28 @@ func TestOwnDNSAndSites(t *testing.T) {
 		}
 		engine.Close()
 		cancel()
+	}
+}
+
+func TestVirtualMachines(t *testing.T) {
+	if off := guardRules(true, false, false); strings.Contains(off, "virbr") || strings.Contains(off, "prerouting") {
+		t.Error("machines are let around the tunnel with the switch off:\n" + off)
+	}
+	on := guardRules(true, false, true)
+	for _, want := range []string{`iifname "virbr*" meta mark set 0x5550`, `iifname "vmnet*" meta mark set 0x5550`, `oifname "virbr*" accept`} {
+		if !strings.Contains(on, want) {
+			t.Error("missing " + want + ":\n" + on)
+		}
+	}
+	l := Link{Host: "example.org", Port: 443, ID: "x", Security: "none", Transport: "tcp"}
+	if c := buildConfig(l, Options{DNS: "1.1.1.1"}, "", "", 0, false); strings.Contains(c, "qemu") || strings.Contains(c, "dnsmasq") {
+		t.Error("machines' programs are excepted with the switch off")
+	}
+	if c := buildConfig(l, Options{DNS: "1.1.1.1", VMs: true}, "", "", 0, false); !strings.Contains(c, "qemu") || !strings.Contains(c, "dnsmasq") {
+		t.Error("machines' programs aren't excepted")
+	}
+	// A dnsmasq that serves the whole computer keeps its lookups in the tunnel.
+	if c := buildConfig(l, Options{DNS: "1.1.1.1", VMs: true, ownDnsmasq: true}, "", "", 0, false); strings.Contains(c, "dnsmasq") {
+		t.Error("the computer's own dnsmasq was excepted")
 	}
 }

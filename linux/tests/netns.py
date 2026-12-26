@@ -230,6 +230,68 @@ def wait_state(app, want, seconds=40):
     return app.ask("status")
 
 
+def virtual_machines(app, options, excepted_dir):
+    """A machine on a bridge like libvirt's, made while the VPN is already on, and
+    a program named like QEMU for machines without a network of their own."""
+    on = {**options, "vms": True}
+    r = app.ask("connect", **on)
+    check("virtual machines switch: connects", r.get("ok") and wait_state(app, "on").get("state") == "on", r.get("error", ""))
+    sh("ip netns del up-vm", check=False)
+    sh("ip netns add up-vm")
+    sh("ip link set lo up", "up-vm")
+    sh("ip link add virbr0 type bridge && ip addr add 192.168.122.1/24 dev virbr0 && ip link set virbr0 up && "
+       "ip link add vm-port type veth peer name vm-eth && ip link set vm-port master virbr0 up && "
+       "ip link set vm-eth netns up-vm name eth0 && sysctl -qw net.ipv4.ip_forward=1", "up-client")
+    sh("ip addr add 192.168.122.2/24 dev eth0 && ip link set eth0 up && ip route add default via 192.168.122.1", "up-vm")
+    sh("""nft -f - <<'E'
+table ip libvirt {
+ chain nat { type nat hook postrouting priority srcnat; ip saddr 192.168.122.0/24 oifname != "virbr0" masquerade; }
+}
+E""", "up-client")
+
+    def vm(code):
+        r = subprocess.run(["ip", "netns", "exec", "up-vm", sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=30)
+        return r.stdout.strip() if r.returncode == 0 else None
+
+    web = "import urllib.request as u;print(u.urlopen('http://192.0.2.80/',timeout=4).read().decode())"
+    dns = ("import socket;s=socket.socket(2,2);s.settimeout(4);"
+           "s.sendto(bytes.fromhex('000701000001000000000000')+b'\\x03ads\\x04made\\x02up\\x07example\\0\\0\\x01\\0\\x01',('1.1.1.1',53));"
+           "print(s.recv(512)[3]&15)")
+    time.sleep(3)
+    check("a machine goes straight out, with a network started after connecting", vm(web) == "198.51.100.2", str(vm(web)))
+    check("its own DNS is left alone", vm(dns) == "0", str(vm(dns)))
+    check("this computer still uses the server", get() == "203.0.113.10")
+    if shutil.which("dnsmasq"):
+        # As libvirt runs it for the machines on its network.
+        conf = excepted_dir / "libvirt/dnsmasq/default.conf"
+        conf.parent.mkdir(parents=True)
+        conf.write_text("interface=virbr0\nbind-interfaces\nno-resolv\nserver=1.1.1.1\ncache-size=0\nuser=root\n")
+        masq = spawn("up-client", ["dnsmasq", "-k", f"--conf-file={conf}"], "dnsmasq")
+        time.sleep(1)
+        asked = dns.replace("('1.1.1.1',53)", "('192.168.122.1',53)")
+        check("libvirt's DNS for the machines is looked up directly", vm(asked) == "0", str(vm(asked)))
+        r = lookup("ads.made.up.example")
+        check("this computer's own names still go through Underpass", r and r[0] == 3, str(r))
+        masq.kill()
+        sh("pkill -9 -x dnsmasq || true", "up-client", check=False)
+    else:
+        print("SKIP: no dnsmasq")
+    r = app.ask("connect", **{**on, "home": False})
+    check("with the home network off, a machine still goes straight out",
+          r.get("ok") and wait_state(app, "on").get("state") == "on" and vm(web) == "198.51.100.2", str(vm(web)))
+    shutil.copy("/usr/bin/curl", excepted_dir / "qemu-system-x86_64")
+    app.ask("connect", **on)
+    wait_state(app, "on")
+    r = subprocess.run(["ip", "netns", "exec", "up-client", str(excepted_dir / "qemu-system-x86_64"), "-s", "--noproxy", "*", "-m", "4",
+                        "http://192.0.2.80/"], capture_output=True, text=True)
+    check("a machine without its own network goes straight out", r.stdout == "198.51.100.2", r.stdout)
+    app.ask("connect", **options)
+    wait_state(app, "on")
+    check("switch off: the machine uses the server", vm(web) == "203.0.113.10", str(vm(web)))
+    sh("nft delete table ip libvirt; ip link del virbr0; sysctl -qw net.ipv4.ip_forward=0", "up-client")
+    sh("ip netns del up-vm")
+
+
 def main():
     setup()
     srv = server()
@@ -312,6 +374,8 @@ def main():
             check("other sites still use the server", others == "203.0.113.10", str(others))
         else:
             check("an excepted address goes straight out", get() == "198.51.100.2")
+    virtual_machines(app, options, excepted_dir=WORK)
+
     r = app.ask("connect", **options)
     check("exceptions removed: through the server again", r.get("ok") and wait_state(app, "on").get("state") == "on" and get() == "203.0.113.10")
     start = leaked()

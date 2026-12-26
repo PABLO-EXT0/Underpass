@@ -513,17 +513,35 @@ $("#addf").onsubmit = (e) => {
 
 /* ---------- exceptions: apps are little cars in two lanes ---------- */
 /** The phone's apps as the host listed them, or the programs running on the computer. */
-let apps = null, running = [], shownZones = "";
+let apps = null, running = [], machines = [], shownZones = "";
+/** A machine's own programs, which show as the machine instead. */
+const VM_PROGRAM = /^(qemu-system-.+|qemu-kvm|passt(\.avx2)?|slirp4netns|VirtualBoxVM|VBoxHeadless|VBoxNetNAT|vmware-vmx|vmnet-natd)$/;
+const SCREEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM9 20h6M12 16v4"/></svg>';
 const MOST = 60;
-function chosen() { return new Set(view.platform === "android" ? view.chosen : view.programs); }
+function chosen() {
+  if (view.platform === "android") return new Set(view.chosen);
+  return new Set([...view.programs, ...(view.prefs.vms ? machines.filter((m) => m.kind === "machine").map((m) => `vm:${m.name}`) : [])]);
+}
 function everyone() {
-  if (view.platform !== "android") return [...new Set([...view.programs, ...running])].sort((a, b) => a.localeCompare(b)).map((n) => ({ id: n, name: n }));
+  if (view.platform !== "android") {
+    const programs = [...new Set([...view.programs, ...running.filter((n) => !VM_PROGRAM.test(n))])].sort((a, b) => a.localeCompare(b));
+    // Virtual machines first, so they stand out from everything else that runs.
+    return [...machines.map((m) => ({ id: `vm:${m.name}`, name: m.name, vm: m.kind })), ...programs.map((n) => ({ id: n, name: n }))];
+  }
   return apps || [];
 }
 function token(a, out) {
   const b = el("button", "app"), i = el("i");
   b.type = "button";
   b.dataset.n = a.id;
+  if (a.vm) {
+    b.classList.add("vm");
+    i.innerHTML = SCREEN;
+    b.append(i, el("span", "", a.name), el("small", "", a.vm === "manager" ? "VM manager" : "virtual machine"));
+    b.setAttribute("aria-label", `${a.name}, a ${a.vm === "manager" ? "virtual machine manager" : "virtual machine"}`);
+    b.onclick = () => askMachines(a);
+    return b;
+  }
   i.style.background = COLORS[[...a.id].reduce((n, c) => n + c.charCodeAt(0), 0) % COLORS.length];
   if (a.icon) { const img = el("img"); img.alt = ""; img.src = `data:image/png;base64,${a.icon}`; i.append(img); } else i.textContent = a.name.slice(0, 1).toUpperCase();
   b.append(i, el("span", "", a.name));
@@ -535,7 +553,7 @@ function drawZones(force) {
   if (!view || view.setup) return;
   const android = view.platform === "android", out = chosen(), find = $("#find").value.trim().toLowerCase();
   const around = android && view.boxcar;
-  const key = JSON.stringify([view.platform, [...out].sort(), find, apps?.length, running, around]);
+  const key = JSON.stringify([view.platform, [...out].sort(), find, apps?.length, running, machines, around]);
   if (!force && key === shownZones) return;
   shownZones = key;
   text($("#how"), android ? `Tap an app to change which road it takes.${around ? " Boxcar always goes straight out, so it can send files." : ""}` : "Tap a program to change which road it takes.");
@@ -547,6 +565,31 @@ function drawZones(force) {
   fill($("#open"), list.filter(is), true, loading ? "Looking for your apps…" : "Nothing goes straight out.");
   fill($("#under"), rest.slice(0, MOST), false, loading ? "Looking for your apps…" : find ? "No match." : "Nothing else here.");
   if (rest.length > MOST) $("#under").append(el("p", "", `${rest.length - MOST} more. Search to find them.`));
+}
+/** Says that this is a virtual machine, and asks which road they all take. */
+async function askMachines(a) {
+  if (view.busy || $("#ask").open) return;
+  localStorage.setItem("vmAsked", "1");
+  const on = view.prefs.vms;
+  const what = a.vm === "manager"
+    ? "virt-manager runs your virtual machines. Its own downloads still go through your server."
+    : `${a.name} is a virtual machine.`;
+  const choice = await question(
+    a.vm === "manager" ? "Virtual machine manager" : "This is a virtual machine",
+    on
+      ? `${what}\n\nYour virtual machines go straight out now. Send them through your server again?`
+      : `${what}\n\nLet all your virtual machines go straight out, not through your server? Their settings aren't changed.`,
+    on ? [["Through the server", "off"], ["Keep them out", null, "b1"]] : [["Yes, straight out", "on", "b1"], ["No", null]],
+  );
+  if (choice) setMachines(choice === "on");
+}
+function setMachines(on) {
+  if (view.busy) return;
+  view.prefs.vms = on;
+  $("#vms input").checked = on;
+  led(on ? "Virtual machines drive straight out." : "Virtual machines take the underpass.");
+  drawZones();
+  host.send("set", { key: "vms", value: on });
 }
 function move(a, out) {
   if (view.busy) return;
@@ -666,9 +709,13 @@ function settings(v) {
   if (v.prefs.dns === "own") typingOwn = false;
   $("#own").hidden = !(typingOwn || v.prefs.dns === "own");
   text($("#ownstate"), v.own ? `Saved: ${v.own}. It is kept encrypted and not shown again.` : "Type the address. It is used once it answers.");
-  for (const box of $$("#settings [data-k]")) box.checked = v.prefs[box.dataset.k];
+  for (const box of $$("[data-k]")) box.checked = v.prefs[box.dataset.k];
 }
-for (const box of $$("#settings [data-k]")) box.onchange = () => { buzz(12); host.send("set", { key: box.dataset.k, value: box.checked }); };
+for (const box of $$("[data-k]")) box.onchange = () => {
+  buzz(12);
+  if (box.dataset.k === "vms") return setMachines(box.checked);
+  host.send("set", { key: box.dataset.k, value: box.checked });
+};
 $("#ownf").onsubmit = (e) => {
   e.preventDefault();
   const address = $("#owna").value.trim();
@@ -736,7 +783,7 @@ function render(v) {
   const named = active?.name || "Add your server", plateName = $("#srv b");
   if (plateName.textContent && plateName.textContent !== named) play(plateName, [{ transform: "translateX(26px)", opacity: 0 }, { transform: "none", opacity: 1 }], 500);
   text(plateName, named);
-  const excepted = v.sites.length + (v.platform === "android" ? v.skipped : v.programs.length);
+  const excepted = v.sites.length + (v.platform === "android" ? v.skipped : v.programs.length + (v.prefs.vms ? 1 : 0));
   text($("#exc"), excepted ? `Exceptions ${excepted}` : "Exceptions");
   text($("#go b"), v.busy || (mode === "off" ? "Connect" : mode === "connecting" ? "Cancel" : "Disconnect"));
   $("#more i").hidden = !v.update;
@@ -755,6 +802,7 @@ function render(v) {
   // Exceptions
   $("#lockdown").hidden = !(v.lockdown && (v.skipped || v.boxcar));
   $("#progf").hidden = android;
+  $("#vms").hidden = android;
   if (sheet?.id === "exceptions") drawZones();
   drawSites();
 
@@ -778,7 +826,14 @@ const ui = {
   render,
   toast: led,
   /** The programs running now, or the phone's apps, to pick exceptions from. */
-  programs: (list) => { running = list; drawZones(); },
+  programs: (list, vms = []) => {
+    running = list;
+    machines = vms;
+    drawZones();
+    // The first time one is found with the exceptions open, say so and ask.
+    const found = machines.find((m) => m.kind === "machine") || machines[0];
+    if (found && sheet?.id === "exceptions" && !view.prefs.vms && !localStorage.getItem("vmAsked")) askMachines({ name: found.name, vm: found.kind });
+  },
   apps: (list) => { apps = list; drawZones(); },
   question,
   /** Android's Back: closes what is on top. */

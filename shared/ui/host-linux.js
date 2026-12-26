@@ -28,7 +28,7 @@ export function start(ui) {
       servers: view.servers.map((s) => ({ ...s, delay: delays[s.id] || "" })),
       active: view.active || "",
       broken: view.broken || "",
-      prefs: { ads: view.prefs.ads, dns: view.prefs.dns, home: view.prefs.home, onStart: view.prefs.on_start },
+      prefs: { ads: view.prefs.ads, dns: view.prefs.dns, home: view.prefs.home, vms: view.prefs.vms, onStart: view.prefs.on_start },
       skipped: 0,
       chosen: [],
       boxcar: false,
@@ -140,7 +140,7 @@ export function start(ui) {
       const prefs = { ...view.prefs, [key === "onStart" ? "on_start" : key]: value };
       view.prefs = prefs;
       act(key === "onStart" ? "Saving" : "Applying", async () => {
-        await invoke("settings", { ads: prefs.ads, dns: prefs.dns, home: prefs.home, onStart: prefs.on_start });
+        await invoke("settings", { ads: prefs.ads, dns: prefs.dns, home: prefs.home, vms: prefs.vms, onStart: prefs.on_start });
         if (key !== "onStart") await changed();
       });
     },
@@ -165,7 +165,7 @@ export function start(ui) {
       await invoke("remove_program", { name });
       await changed();
     }),
-    programs: () => invoke("running").then(ui.programs, () => {}),
+    programs: () => Promise.all([invoke("running"), invoke("machines").catch(() => [])]).then(([names, vms]) => ui.programs(names, vms), () => {}),
     test: () => act("Testing", async () => {
       for (const [id, ms] of await invoke("test_speed")) delays[id] = ms === null ? "no answer" : `${ms} ms`;
     }),

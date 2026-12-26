@@ -2,6 +2,7 @@
 //! the VPN, and this file passes requests to it.
 
 mod helper;
+mod machines;
 mod store;
 
 use std::{
@@ -216,7 +217,7 @@ async fn connect(app: AppHandle, startup: Option<bool>) -> Result<Value, String>
         let answer = lock(&app.state::<Lines>().tunnel).ask(&json!({
             "op": "connect", "link": p.link, "pin": p.pin,
             "ads": prefs.ads, "dns": prefs.dns, "home": prefs.home,
-            "own": all.dns, "sites": prefs.sites, "programs": prefs.programs,
+            "own": all.dns, "sites": prefs.sites, "programs": prefs.programs, "vms": prefs.vms,
         }))?;
         app.state::<Lines>().dropped.store(false, Ordering::SeqCst);
         // A refusal that left the traffic held is still "wanted".
@@ -257,12 +258,13 @@ fn lost(lines: State<'_, Lines>) -> bool {
 }
 
 #[tauri::command]
-async fn settings(app: AppHandle, ads: bool, dns: String, home: bool, on_start: bool) -> Result<(), String> {
+async fn settings(app: AppHandle, ads: bool, dns: String, home: bool, vms: bool, on_start: bool) -> Result<(), String> {
     work(move || {
         set_prefs(&app, |p| {
             p.ads = ads;
             p.dns = dns;
             p.home = home;
+            p.vms = vms;
             p.on_start = on_start;
         })
     })
@@ -372,6 +374,14 @@ async fn running() -> Result<Vec<String>, String> {
     .await
 }
 
+/// The virtual machines that are running, by name, and virt-manager when it is
+/// open. Command lines can be read for every user's programs, so this also finds
+/// the machines libvirt runs as its own user.
+#[tauri::command]
+async fn machines() -> Result<Vec<machines::Machine>, String> {
+    work(|| Ok(machines::running())).await
+}
+
 /// How long each server takes to answer.
 #[tauri::command]
 async fn test_speed(app: AppHandle) -> Result<Vec<(String, Option<u64>)>, String> {
@@ -451,6 +461,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             view, set_up, add_server, select_server, remove_server, trust, connect, disconnect, lost, settings, test_speed,
             traffic, newer, update, rename_server, own_dns, add_site, remove_site, add_program, remove_program, running,
+            machines,
             car
         ])
         .run(tauri::generate_context!())

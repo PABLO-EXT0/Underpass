@@ -16,6 +16,10 @@ type Options struct {
 	// Websites and addresses, and programs by name, that go around the VPN.
 	Sites    []string `json:"sites"`
 	Programs []string `json:"programs"`
+	// Virtual machines go around the VPN.
+	VMs bool `json:"vms"`
+	// The computer runs a dnsmasq that isn't a virtual network's, set by the helper.
+	ownDnsmasq bool
 }
 
 // The first two are the owner's Karing choice.
@@ -29,6 +33,17 @@ const (
 )
 
 type obj = map[string]any
+
+const vmPrograms = `/(qemu-system-[^/]+|qemu-kvm|passt(\.avx2)?|slirp4netns|VirtualBoxVM|VBoxHeadless|VBoxNetNAT|vmware-vmx|vmnet-natd)$`
+
+// with is a copy of a rule with what it does added.
+func with(rule obj, key string, value any) obj {
+	out := obj{key: value}
+	for k, v := range rule {
+		out[k] = v
+	}
+	return out
+}
 
 // buildConfig makes the engine's settings, as the Android app's Config.kt does.
 // Routes and the kill switch are set by network.go, not by the engine.
@@ -62,6 +77,17 @@ func buildConfig(l Link, o Options, adblock, pin string, proxyPort int, tailnet 
 	if tailnet {
 		servers = append(servers, obj{"type": "udp", "tag": "tailnet-dns", "server": magicDNS})
 		dnsRules = append(dnsRules, obj{"domain_suffix": []string{"ts.net"}, "server": "tailnet-dns"})
+	}
+	// Virtual machines' own programs, for machines that have no network of their
+	// own (QEMU user sessions, VirtualBox, VMware). Bridged ones are network.go's.
+	if o.VMs {
+		programs := obj{"process_path_regex": []string{vmPrograms}}
+		dnsRules = append(dnsRules, with(programs, "server", "direct-dns"))
+		// libvirt's dnsmasq looks names up for the machines on its networks.
+		if !o.ownDnsmasq {
+			dnsRules = append(dnsRules, obj{"process_name": []string{"dnsmasq"}, "server": "direct-dns"})
+		}
+		rules = append(rules, with(programs, "outbound", "direct"))
 	}
 	if ads {
 		dnsRules = append(dnsRules, obj{"rule_set": []string{"adblock"}, "action": "predefined", "rcode": "NXDOMAIN"})
