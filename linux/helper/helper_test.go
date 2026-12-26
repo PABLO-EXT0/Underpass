@@ -128,7 +128,7 @@ func TestVirtualMachines(t *testing.T) {
 		t.Error("machines are let around the tunnel with the switch off:\n" + off)
 	}
 	on := guardRules(true, false, true)
-	for _, want := range []string{`iifname { "virbr*", "vmnet*" } meta mark set 0x5550`, `oifname { "virbr*", "vmnet*" } accept`} {
+	for _, want := range []string{`iifname "virbr*" meta mark set 0x5550`, `iifname "vmnet*" meta mark set 0x5550`, `oifname "virbr*" accept`} {
 		if !strings.Contains(on, want) {
 			t.Error("missing " + want + ":\n" + on)
 		}

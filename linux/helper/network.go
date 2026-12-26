@@ -140,7 +140,9 @@ func guardRules(home, tailnet, vms bool) string {
 		fmt.Fprintf(&b, "  meta mark %#x accept\n", engineMark)
 		// Answers on their way back into a virtual machine.
 		if vms && chain == "forward" {
-			b.WriteString("  oifname " + vmBridges + " accept\n")
+			for _, bridge := range vmBridges {
+				fmt.Fprintf(&b, "  oifname %q accept\n", bridge)
+			}
 		}
 		if tailnet {
 			b.WriteString("  oifname \"tailscale0\" accept\n  meta mark & 0xff0000 == 0x80000 accept\n")
@@ -157,21 +159,28 @@ func guardRules(home, tailnet, vms bool) string {
 			b.WriteString("  ip6 daddr { fe80::/10, ff00::/8 } accept\n")
 		} else if chain == "forward" {
 			// Containers and virtual machines on this computer.
-			b.WriteString("  oifname { \"docker0\", \"br-*\", \"virbr*\" } accept\n")
+			// One line each: older nftables refuses a set of names with a * in them.
+			for _, bridge := range []string{"docker0", "br-*", "virbr*"} {
+				fmt.Fprintf(&b, "  oifname %q accept\n", bridge)
+			}
 		}
 		b.WriteString("  reject\n }\n")
 	}
 	// What virtual machines send gets the engine's mark before it is routed, so it
 	// never enters the tunnel. Matched by name, so a network started later counts too.
 	if vms {
-		fmt.Fprintf(&b, " chain machines {\n  type filter hook prerouting priority mangle; policy accept;\n  iifname %s meta mark set %#x\n }\n", vmBridges, engineMark)
+		b.WriteString(" chain machines {\n  type filter hook prerouting priority mangle; policy accept;\n")
+		for _, bridge := range vmBridges {
+			fmt.Fprintf(&b, "  iifname %q meta mark set %#x\n", bridge, engineMark)
+		}
+		b.WriteString(" }\n")
 	}
 	b.WriteString("}\n")
 	return b.String()
 }
 
 // vmBridges are the networks libvirt and VMware make for virtual machines.
-const vmBridges = `{ "virbr*", "vmnet*" }`
+var vmBridges = []string{"virbr*", "vmnet*"}
 
 // ownDnsmasq reports a dnsmasq that isn't one of libvirt's, such as the one
 // NetworkManager can run for the whole computer.
