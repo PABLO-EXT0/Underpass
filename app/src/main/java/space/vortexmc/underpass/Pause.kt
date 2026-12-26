@@ -58,7 +58,8 @@ object Grabbit {
 
 /**
  * Boxcar sends files straight to the other device over Wi-Fi, which a VPN stands in the way of,
- * so it always goes around this one. Everything else stays in.
+ * so it always goes around this one. Backseat reaches the laptop over Wi-Fi and goes around it
+ * too. Everything else stays in.
  */
 object Boxcar {
     const val APP = "com.boxcar.app"
@@ -66,12 +67,19 @@ object Boxcar {
     /** SHA-256 of the certificate that Boxcar is signed with. */
     const val CERTIFICATE = "56f725b5cc8966385fcaab6a627a7941656c42a3d57c03b292e4d2eff4866e7c"
 
+    const val BACKSEAT = "space.vortexmc.backseat"
+
+    /** SHA-256 of the certificate that Backseat is signed with. */
+    const val BACKSEAT_CERTIFICATE = "f38b588d94399954b39092a604fd935d4b34ae6a191667bf2ea63402320b21ca"
+
     /**
-     * [skipped], with Boxcar added when the app under its name is signed by its owner.
+     * [skipped], with Boxcar and Backseat added when the app under its name is signed by its owner.
      * Choosing it by hand under Exceptions still counts.
      */
     fun around(skipped: Set<String>, signed: (String, ByteArray) -> Boolean): Set<String> =
-        if (signed(APP, CERTIFICATE.chunked(2).map { it.toInt(16).toByte() }.toByteArray())) skipped + APP else skipped
+        skipped + listOf(APP to CERTIFICATE, BACKSEAT to BACKSEAT_CERTIFICATE)
+            .filter { (app, sha) -> signed(app, sha.chunked(2).map { it.toInt(16).toByte() }.toByteArray()) }
+            .map { it.first }
 
     fun signed(c: Context): (String, ByteArray) -> Boolean = { app, sha ->
         c.packageManager.hasSigningCertificate(app, sha, PackageManager.CERT_INPUT_SHA256)
