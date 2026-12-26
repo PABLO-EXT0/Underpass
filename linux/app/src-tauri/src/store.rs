@@ -126,9 +126,67 @@ pub fn save(dir: &Path, line: &mut Line, servers: &Servers) -> Result<(), String
     write(&dir.join("profiles.bin"), &sealed)
 }
 
+/// The host in a saved link: no user ID, port or settings.
+fn host(link: &str) -> Option<&str> {
+    let rest = link.split(['#', '?']).next()?.split_once("://")?.1;
+    let (_, address) = rest.split('/').next()?.split_once('@')?;
+    let host = address.rsplit_once(':')?.0;
+    let host = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    let plain = !host.is_empty() && host.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._:".contains(&b));
+    plain.then_some(host)
+}
+
+/// Tells the owner's other apps, such as Backseat, which servers there are: each
+/// one's name and address and nothing else from its link. `data` is the user's
+/// data folder. With no servers, the list is taken away.
+pub fn share(data: &Path, servers: &Servers) -> Result<(), String> {
+    let path = data.join("vortexmc-apps").join("underpass-servers.json");
+    let list: Vec<_> = servers
+        .profiles
+        .iter()
+        .filter_map(|p| Some(json!({"name": p.name, "host": host(&p.link)?})))
+        .collect();
+    if list.is_empty() {
+        return match fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err("Couldn't save.".to_owned()),
+            _ => Ok(()),
+        };
+    }
+    let bytes = serde_json::to_vec(&list).map_err(|e| e.to_string())?;
+    // The window asks for the list often, so it is written only when it changes.
+    if fs::read(&path).is_ok_and(|old| old == bytes) {
+        return Ok(());
+    }
+    write(&path, &bytes)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Prefs;
+    use super::{host, share, Prefs, Profile, Servers};
+
+    #[test]
+    fn only_the_name_and_address_are_shared() {
+        let id = "11111111-2222-3333-4444-555555555555";
+        let link = format!("vless://{id}@one.example.com:443?security=tls&sni=hidden.example.com#Mine");
+        let data = std::env::temp_dir().join(format!("underpass-share-{}", std::process::id()));
+        let file = data.join("vortexmc-apps/underpass-servers.json");
+        let mut servers = Servers::default();
+        servers.profiles.push(Profile { id: "1".into(), name: "Home".into(), link, pin: "secret-pin".into() });
+        share(&data, &servers).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"[{"host":"one.example.com","name":"Home"}]"#);
+        servers.profiles.clear();
+        share(&data, &servers).unwrap();
+        assert!(!file.exists());
+        share(&data, &servers).unwrap();
+        std::fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn the_host_is_read_from_a_link() {
+        assert_eq!(host("vless://id@[2001:db8::1]:443/?type=ws#a@b"), Some("2001:db8::1"));
+        assert_eq!(host("vless://id@203.0.113.7:8443#x"), Some("203.0.113.7"));
+        assert_eq!(host("vless://damaged"), None);
+    }
 
     #[test]
     fn a_day_counts_once() {
