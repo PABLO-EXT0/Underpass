@@ -44,7 +44,7 @@ object Status {
     /** HELD: the engine couldn't restart, and the tunnel stays up so that nothing goes around it. */
     enum class State { OFF, CONNECTING, ON, NO_ANSWER, HELD }
 
-    var state = State.OFF
+    @Volatile var state = State.OFF
         private set
 
     /** Why it is off, or empty. */
@@ -101,6 +101,8 @@ class Vpn : VpnService(), CommandServerHandler {
     private var up = false
     /** The apps Lastgig asked to pause. Never saved. */
     @Volatile private var paused = emptyList<String>()
+    /** The apps that the tunnel in place lets around it. */
+    @Volatile private var around = emptySet<String>()
     /** Lives as long as Lastgig's process does, and the pause with it. */
     private var holder: Pair<IBinder, IBinder.DeathRecipient>? = null
 
@@ -275,7 +277,8 @@ class Vpn : VpnService(), CommandServerHandler {
         b.addRoute("0.0.0.0", 0)
         // A paused app stays inside the tunnel, where it can be blocked.
         val around = Boxcar.around(Prefs(this).skipped, Boxcar.signed(this))
-        for (app in Pausing.skipped(around, paused) { uidOf(this, it) }) {
+        val skipped = Pausing.skipped(around, paused) { uidOf(this, it) }
+        for (app in skipped) {
             // One that was removed from the phone is just passed over.
             runCatching { b.addDisallowedApplication(app) }
         }
@@ -283,6 +286,7 @@ class Vpn : VpnService(), CommandServerHandler {
         val fd = b.establish() ?: error("Android refused the VPN")
         val old = tun
         tun = fd
+        this.around = skipped
         runCatching { old?.close() }
         return fd.fd
     }
@@ -391,6 +395,9 @@ class Vpn : VpnService(), CommandServerHandler {
         /** The server that the engine is using. */
         @Volatile var running: String? = null
             private set
+
+        /** True when [app]'s traffic goes into the tunnel that is up now. */
+        fun carries(app: String) = instance?.let { app !in it.around } == true
 
         /** True while Android has the VPN's service running. */
         val alive get() = instance != null

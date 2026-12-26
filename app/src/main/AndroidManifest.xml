@@ -59,7 +59,8 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- Lastgig pauses apps through this. Open to others only so that it can be reached:
+        <!-- Lastgig pauses apps through this, and Grabbit asks whether the VPN is on. Open to others
+             only so that it can be reached:
              every call checks who is calling (PauseProvider.kt). -->
         <provider
             android:name=".PauseProvider"
