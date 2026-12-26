@@ -1,19 +1,19 @@
 {
-  "version": "0.9.1",
-  "versionCode": 11,
-  "notes": "- fix: look for a closed VPN every two minutes\n- feat: stay connected on Android, and keep trying at startup on Linux, version 0.9.0\n- feat: the livelier Road look with moving signs, app cars and a Garage, version 0.9.0\n- chore: version 0.8.0\n- feat: let Boxcar go around the VPN on Android, so it can send files while connected\n- feat: motion for taps, the road sign, switching, sheets and switches, version 0.7.0\n- feat: own DNS, server names, exceptions and a lasting notification, version 0.6.0\n- fix: offer an update or disconnect when the screen doesn't load\n- feat: the Road look on Android and Linux, with an ad blocking switch on the main screen, version 0.5.0\n- fix: keep a queued resume, and keep home reachable for paused apps",
-  "pub_date": "2026-12-25T16:07:19Z",
+  "version": "0.9.2",
+  "versionCode": 12,
+  "notes": "- feat: tell Grabbit whether the VPN is connected, version 0.9.2 (#12)\n- fix: look for a closed VPN every two minutes\n- feat: stay connected on Android, and keep trying at startup on Linux, version 0.9.0\n- feat: the livelier Road look with moving signs, app cars and a Garage, version 0.9.0\n- chore: version 0.8.0\n- feat: let Boxcar go around the VPN on Android, so it can send files while connected\n- feat: motion for taps, the road sign, switching, sheets and switches, version 0.7.0\n- feat: own DNS, server names, exceptions and a lasting notification, version 0.6.0\n- fix: offer an update or disconnect when the screen doesn't load\n- feat: the Road look on Android and Linux, with an ad blocking switch on the main screen, version 0.5.0",
+  "pub_date": "2026-12-26T03:49:42Z",
   "certSha256": "c2c31d96e1a6df19a58a2f07fa6a1c318102c1c4f0dd97c963acf905b68d1f76",
   "platforms": {
     "android-aarch64": {
-      "url": "https://github.com/PABLO-EXT0/Underpass/releases/download/v0.9.1/Underpass-0.9.1-android.apk",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRS0Y2MTJmOCsrOXR4a0FtUTJHelBxblp2TktmVTVSditKbjBkYkNHS3VtQmZBNGxUUlNKampqNUhGd05Felh3ZXMrSTN1R08xTmNqeGpxYlBhdkF6c291aEt4U2MyTHc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjE0ODM5CWZpbGU6VW5kZXJwYXNzLTAuOS4xLWFuZHJvaWQuYXBrCXZlcnNpb246MC45LjEKK0ZTaEZQZjcvSDVuVi9UWitwWWEwbmVtc294SDcxTGlMemNmNzJLNW9qYXd0d2gwdUJoL1hzbzFzRldtcWN4cXRSbFo0am5SNHQzeUhwRUJCSmoyQnc9PQo=",
-      "sha256": "ffd386383895934b5fc9b794e15616f0ae1e622caa4c8e959237a8f2932aa171"
+      "url": "https://github.com/PABLO-EXT0/Underpass/releases/download/v0.9.2/Underpass-0.9.2-android.apk",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRS0Y2MTJmOCsrOXFibUhvaDE4MHlLQlVpK1d2M2JCZ29SN2N6Q0FTNDBUT0ZoczByb2pHVVVERXVyV0JRM2RDY1pvMWdya1Azc21ZTHE0QlhCTzZyQzExZDRZKy9GdXdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjU2OTgxCWZpbGU6VW5kZXJwYXNzLTAuOS4yLWFuZHJvaWQuYXBrCXZlcnNpb246MC45LjIKWG1DYXA1RDN2MFVyUlZ0TW41eHlpSk1iRVlqTDFudWZkUmM0dXZ6a2F4NFA0Ujg5RE9DMUErekk5RzAxUzRpREF4bktoNXVKZWsrM25SWVBCQnVSREE9PQo=",
+      "sha256": "3f18361eb0cbefebc7c60ddcf78559a78dd0913c7ce7fbe765c49aae5c0080b9"
     },
     "linux-x86_64": {
-      "url": "https://github.com/PABLO-EXT0/Underpass/releases/download/v0.9.1/Underpass-0.9.1-linux-x86_64.AppImage",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRS0Y2MTJmOCsrOWtLQkRVQnRSTU5pUVlBZDlPUUJ4NURucHdpNDZiTXlaWWhsWDBKeHUyZXhLOW4wcldtYUF6NXZVVDBIb1ZnNmUrSjVydXpPRzJsbWlnVytrcWRNT1E4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjE0ODM5CWZpbGU6VW5kZXJwYXNzLTAuOS4xLWxpbnV4LXg4Nl82NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOS4xCmxGK1VuZzhPdUhVb2RKVzdHVFcxVE03MytTYVhmT1dRQW53MThDZGZmVERiQ1dlZTJRcTJPa01ncW43NVpGbjdqMW95YmpsYVRJL1ZKbGFNVGNOeEJRPT0K",
-      "sha256": "d3a10684d4e42b1db4d49c0de7a9bd3e4ca18c31295a11c635e94a8c4d93922c"
+      "url": "https://github.com/PABLO-EXT0/Underpass/releases/download/v0.9.2/Underpass-0.9.2-linux-x86_64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRS0Y2MTJmOCsrOXFZSEhCS2xHRXZHQmYyUElaMEFlUjJxWXdyNmxaWCtoREhlQlpiZTIvdGpuNzBqbTNPbC9wT2ZkVW1GUFFLSGU4L2IzcFlDU2pMWmNaSWFlUlJ3T1FVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjU2OTgxCWZpbGU6VW5kZXJwYXNzLTAuOS4yLWxpbnV4LXg4Nl82NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOS4yCjFCdEVzOGhkcmlVcjc0K2VVL0xsOEYwYnRFQWtkNDB0c1BiRE1BQURYemI3U2RrVFhTTlZvN1AySVlRaHRJbVoxOEhyU1RGdjBZd3grVFlFSStiSEFRPT0K",
+      "sha256": "dd2c9d73a93a5d42678d7234265c7c374ba59c63a9b70bbccd23f03d876959b6"
     }
   }
 }
