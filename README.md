@@ -19,7 +19,8 @@ A VPN app for your own server, for Android and Linux.
   through your router. Connect again after a restart.
 - A server with a self-made certificate is trusted only after you say so, by its key.
 - On Android, Boxcar always goes around the VPN, so it can send files to your other
-  device while you're connected. This includes its update checks.
+  device while you're connected. This includes its update checks. Backseat does too,
+  to reach your laptop.
 - On Android, the Lastgig quota app can cut chosen apps' internet while the VPN
   stays on. Only Lastgig can ask, and you can resume them in Underpass.
 - On Android, Grabbit can ask whether you're connected, so that it downloads

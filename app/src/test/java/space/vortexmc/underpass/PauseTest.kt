@@ -16,6 +16,8 @@ class PauseTest {
     @Test fun onlyTheRealBoxcarGoesAround() {
         val real = Boxcar.around(setOf("a.b")) { app, sha -> app == Boxcar.APP && sha.size == 32 }
         assertEquals(setOf("a.b", Boxcar.APP), real)
+        val both = Boxcar.around(emptySet()) { _, sha -> sha.size == 32 }
+        assertEquals(setOf(Boxcar.APP, Boxcar.BACKSEAT), both)
         assertEquals(setOf("a.b"), Boxcar.around(setOf("a.b")) { _, _ -> false })
     }
 
