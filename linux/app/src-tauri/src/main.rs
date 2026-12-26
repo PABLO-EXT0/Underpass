@@ -90,7 +90,12 @@ async fn view(app: AppHandle) -> Result<Value, String> {
         if helper != "ok" {
             return Ok(json!({"helper": helper, "prefs": prefs, "version": version, "servers": []}));
         }
-        let (list, active, own, broken) = match servers(&app) {
+        let saved = servers(&app);
+        // Not being able to tell the other apps never stops this one.
+        if let (Ok(s), Ok(data)) = (&saved, app.path().data_dir()) {
+            let _ = store::share(&data, s);
+        }
+        let (list, active, own, broken) = match saved {
             Ok(s) => (
                 s.profiles.iter().map(|p| json!({"id": p.id, "name": p.name, "pinned": !p.pin.is_empty()})).collect(),
                 s.active,
