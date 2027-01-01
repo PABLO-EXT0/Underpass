@@ -40,10 +40,8 @@ h1 span { display: inline-block; transform-origin: 50% 0; }
 #srv b { overflow: hidden; text-overflow: ellipsis; } #srv small { font: 600 14px var(--f); flex: none; }
 #srv > i { display: flex; flex: none; } #srv > i:empty, .mark { width: 16px; height: 20px; border-radius: 4px 4px 50% 50%; background: linear-gradient(var(--c, var(--a)), var(--c2, var(--b))); flex: none; }
 .ar { width: 50px; border-radius: 50%; display: grid; place-items: center; color: var(--dim); } .ar:hover { color: var(--ink); } .ar.away { visibility: hidden; }
-.face { width: 50px; height: 50px; flex: none; object-fit: contain; transform-origin: 50% 90%; animation: br 3s infinite ease-in-out; }
-@keyframes br { 50% { transform: scale(1.05, .95); } }
-#srv .face { width: 40px; height: 40px; margin: 0 -2px 0 -8px; animation: hp 3.4s infinite ease-in-out; }
-@keyframes hp { 0%, 50%, to { transform: none; } 8% { transform: scale(1.12, .86); } 20% { transform: translateY(-9px) scale(.94, 1.08) rotate(5deg); } 32% { transform: scale(1.1, .88); } 42% { transform: scale(.97, 1.03); } }
+.face { width: 50px; height: 50px; flex: none; object-fit: contain; }
+#srv .face { width: 40px; height: 40px; margin: 0 -2px 0 -8px; }
 #chips { display: none; }
 
 /* ---------- the controls ---------- */
@@ -87,8 +85,6 @@ input::placeholder { color: var(--dim); }
 .srv { display: flex; flex-wrap: wrap; align-items: center; background: var(--k); border-radius: 16px 16px 26px 26px; margin-bottom: 10px; }
 .srv.sel { background: #312d3c; }
 .pick { flex: 1; display: flex; gap: 14px; align-items: center; text-align: left; padding: 13px 0 13px 12px; min-height: 76px; } .pick > span { flex: 1; } .pick b { display: block; font-size: 19px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sel .face { animation: hp 2.4s infinite ease-in-out; } .test .face { animation: run .42s infinite ease-in-out; }
-@keyframes run { 0%, to { transform: translateY(0) scale(1.1, .88); } 50% { transform: translateY(-12px) rotate(9deg); } }
 .bar { display: block; height: 13px; margin-top: 6px; width: calc(var(--ms, 0) * 100%); background: linear-gradient(90deg, var(--c), var(--c2)); transition: width .8s var(--spring);
   -webkit-mask: radial-gradient(ellipse 50% 100% at 50% 0, #000 92%, #0000) 0 0 / 12px 13px repeat-x; mask: radial-gradient(ellipse 50% 100% at 50% 0, #000 92%, #0000) 0 0 / 12px 13px repeat-x; }
 .test .bar { width: 100%; animation: shut 1s infinite alternate cubic-bezier(.5, 0, .4, 1); transform-origin: 0 0; }
@@ -113,7 +109,6 @@ input::placeholder { color: var(--dim); }
 .bay b { display: block; font-size: 15px; } .bay small { font-size: 13px; }
 .bay[aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--hi); }
 .bay.locked img { opacity: .6; }
-.bay:not(.locked) img, .bay[aria-pressed=true] img { animation: br 3s infinite ease-in-out; transform-origin: 50% 90%; }
 
 /* settings */
 .line { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 64px; padding: 10px 16px; margin-bottom: 10px; text-align: left; background: var(--k); border-radius: 16px 16px 24px 24px; cursor: pointer; }
