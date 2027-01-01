@@ -41,10 +41,10 @@ const core = {
   box: () => free,
 };
 let free = { top: 130, bottom: 320 };
+// #sd has a fixed height on a narrow window, so new words never move the scales. Only a banner coming or going does, at once.
 function measureFree() {
-  const top = $("#top").getBoundingClientRect(), dock = $("#dock").getBoundingClientRect(), name = $("#name").getBoundingClientRect();
-  const row = wide();
-  free = { top: row ? 30 : top.bottom + 12, bottom: innerHeight - (name.height ? Math.min(name.top, dock.top) : dock.top) + 4 };
+  const dock = $("#dock").getBoundingClientRect(), name = $("#name").getBoundingClientRect(), top = $("#top");
+  free = { top: wide() ? 30 : top.offsetTop + top.offsetHeight + 24, bottom: innerHeight - (name.height ? Math.min(name.top, dock.top) : dock.top) + 4 };
 }
 
 /* ---------- one clock: 60 pictures a second, 30 when it dozes or is mostly covered, none when hidden ---------- */
@@ -53,7 +53,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   if (document.hidden) return;
   const full = !sheet && !look?.resting();
-  if (now - last < (full ? 13 : 31)) return;
+  if (now - last < (full ? 13 : 26)) return;
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   seconds += dt;
@@ -104,10 +104,6 @@ function headline(a, b) {
     return w;
   }));
 }
-setInterval(() => {
-  if (document.hidden || still || sheet) return;
-  $$("#st span").forEach((s, i) => s.animate([{ transform: "none" }, { transform: "perspective(300px) translateY(-5px) rotateX(38deg)" }, { transform: "none" }], { duration: 620, delay: i * 42, easing: "ease-in-out" }));
-}, 5200);
 /** A number whose changed digits roll in. */
 function num(n, words) {
   const old = n.getAttribute("aria-label") || "";
