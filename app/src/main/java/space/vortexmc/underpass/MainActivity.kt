@@ -534,7 +534,7 @@ class MainActivity : Activity() {
         const val ICON = 72
         /** A name that can't exist, for the page that is read from the APK. */
         const val HOST = "underpass.invalid"
-        val BACKGROUND = Color.rgb(12, 19, 17)
+        val BACKGROUND = Color.rgb(10, 9, 13)
         val SAFE_PATH = Regex("[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
         val TYPES = mapOf("html" to "text/html", "js" to "text/javascript", "css" to "text/css", "woff2" to "font/woff2")
     }
