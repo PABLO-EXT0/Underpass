@@ -5,7 +5,7 @@ import { NOISE, PROJ, TONE } from "./gl.js";
 /** Returns what draws it. Call it after the scale, so the hidden part of the petals costs nothing. `env` is the light the scale reflects. */
 export function makeFlower({ G, S, ENV, lerp, clamp, smooth }) {
   const gl = G.gl;
-  const PU = 8, PW = 18, pm = [];
+  const PU = 6, PW = 14, pm = [];
   { const P = (i, j) => [i / PU * 2 - 1, j / PW]; for (let j = 0; j < PW; j++) for (let i = 0; i < PU; i++) pm.push(...P(i, j), ...P(i, j + 1), ...P(i + 1, j), ...P(i + 1, j), ...P(i, j + 1), ...P(i + 1, j + 1)); }
   const pMesh = G.buf(new Float32Array(pm)), pN = pm.length / 2;
   // pA: angle, length, width, height above the floor. pB: lean at the root, bend, colour on, own number.
