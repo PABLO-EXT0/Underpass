@@ -40,15 +40,13 @@ const core = {
   /** The room the words above and the controls below leave free, measured from the bottom. */
   box: () => free,
 };
-let free = { top: 130, bottom: 320 }, measured = "";
-// Measured once for each window size, so new words or banners never move the scales.
+let free = { top: 130, bottom: 320 };
+// The top is counted from the type's sizes, not from what the words say now, so new text or banners never move the scales.
 function measureFree() {
-  const size = `${innerWidth}x${innerHeight}`;
-  if (size === measured) return;
-  if (view && !view.setup) measured = size;
-  const top = $("#top").getBoundingClientRect(), dock = $("#dock").getBoundingClientRect(), name = $("#name").getBoundingClientRect();
-  const row = wide();
-  free = { top: row ? 30 : top.bottom + 12, bottom: innerHeight - (name.height ? Math.min(name.top, dock.top) : dock.top) + 4 };
+  const dock = $("#dock").getBoundingClientRect(), name = $("#name").getBoundingClientRect(), sd = getComputedStyle($("#sd"));
+  // A headline and the two lines the resting words take.
+  const words = $("#top").offsetTop + parseFloat(getComputedStyle($("#st")).lineHeight) + parseFloat(sd.marginTop) + 2 * parseFloat(sd.lineHeight);
+  free = { top: wide() ? 30 : words + 12, bottom: innerHeight - (name.height ? Math.min(name.top, dock.top) : dock.top) + 4 };
 }
 
 /* ---------- one clock: 60 pictures a second, 30 when it dozes or is mostly covered, none when hidden ---------- */
