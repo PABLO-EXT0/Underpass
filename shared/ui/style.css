@@ -28,7 +28,7 @@ svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; s
 #top > button, #top .ban, #chips { pointer-events: auto; }
 h1 { font: 800 44px/1.04 var(--d); letter-spacing: -.025em; display: flex; justify-content: center; flex-wrap: wrap; white-space: pre; }
 h1 span { display: inline-block; transform-origin: 50% 0; }
-#sd { font-size: 17px; margin-top: 6px; color: #d3cddc; overflow-wrap: anywhere; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+#sd { font-size: 17px; margin-top: 6px; color: #d3cddc; overflow-wrap: anywhere; white-space: pre-line; height: 4.05em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ban { display: flex; align-items: center; gap: 12px; background: var(--k); border-radius: 14px 14px 24px 24px; padding: 6px 6px 6px 16px; margin: 8px auto 0; max-width: 380px; font-size: 15px; line-height: 1.25; text-align: left; animation: drop .5s var(--spring); }
 .ban span { flex: 1; } .ban button { flex: none; height: 44px; padding: 0 16px; border-radius: 12px 12px 20px 20px; background: var(--hot); color: var(--onhot); font-weight: 700; }
 @keyframes drop { from { opacity: 0; transform: translateY(-22px); } }
@@ -130,7 +130,7 @@ input[role=switch]:checked::after { transform: translateX(22px) rotateY(180deg);
 
 /* ---------- a wide window ---------- */
 @media (min-width: 760px), (orientation: landscape) and (max-height: 520px) {
-  #top { left: 40px; right: auto; top: 44px; width: 380px; text-align: left; } h1 { font-size: 56px; justify-content: flex-start; } #sd { font-size: 20px; margin-top: 10px; } .ban { margin: 12px 0 0; }
+  #top { left: 40px; right: auto; top: 44px; width: 380px; text-align: left; } h1 { font-size: 56px; justify-content: flex-start; } #sd { font-size: 20px; margin-top: 10px; height: auto; -webkit-line-clamp: 4; } .ban { margin: 12px 0 0; }
   #name { display: none; }
   #chips { display: grid; gap: 9px; margin-top: 26px; width: 320px; max-height: calc(100vh - 330px); overflow-y: auto; scrollbar-width: none; }
   #chips button { display: flex; align-items: center; gap: 14px; height: 58px; padding: 0 18px; border-radius: 14px 14px 26px 26px; background: var(--k); font: 700 19px var(--d); text-align: left; }
