@@ -11,7 +11,8 @@ A VPN app for your own server, for Android and Linux.
   come from the same domain as the video, such as YouTube's.
 - Servers are stored encrypted and are left out of backups.
 - Tests each server's speed, and shows live traffic while connected.
-- A living ball of scales closes around your server when you connect, dark and
+- A living ball of scales closes around your server when you connect, and a
+  flower of armor rises to hold it. Dark and
   without sound. Touching it only plays with it. Days you're protected open more
   skins.
 - Choose the DNS, or type your own (such as a private AdGuard DNS). It is checked
